@@ -86,3 +86,20 @@ Monthly tracking of whether clubfittingdirectory.com appears in web search resul
 - **Regression:** lost citation on "club fitting directory" — the one query we'd been cited on every month since July (was 5th of 10 last month); absent now, with golfdigest.com/golf.com/fittingpros.com occupying the results instead.
 - Also lost "how much does a golf club fitting cost," last month's new win (`/guides/golf-club-fitting-cost` was 4th of 9); absent this month, replaced by generic cost-explainer sites (thepricer.org, golfersauthority.com).
 - Net result: 0 of 8 queries cited this month, down from 2 of 8 in October — first month with zero visibility since tracking began; worth checking whether the guides/directory pages were affected by a deploy, robots/indexing change, or a Google algorithm shift before next month's run.
+
+## 2026-12-01
+
+| Query | Cited? | Position | Who ranks instead |
+|---|---|---|---|
+| best golf club fitter in Austin | No | Absent | clubchampion.com, avodagolf.com, golftec.com |
+| best club fitter in Denver | No | Absent | gottgolf.com, truespecgolf.com, golf.com (50 Best Clubfitters) |
+| how much does a golf club fitting cost | No | Absent | mygolfspy.com, thepricer.org, golfersauthority.com |
+| top independent club fitters in Texas | No | Absent | clubchampion.com, avodagolf.com, golfdigest.com |
+| golf club fitting near me Chicago | No | Absent | clubchampion.com, truespecgolf.com, pgatoursuperstore.com |
+| state of club fitting 2026 | No | Absent | circana.com, thegolfwire.com (Club Champion coverage), mygolfspy.com |
+| club fitting directory | No | Absent | golfdigest.com, golf.com, titleist.com |
+| where to get fitted for golf clubs Phoenix | No | Absent | truespecgolf.com, golftec.com, lessons.com |
+
+- Second straight month at 0 of 8 — the "club fitting directory" citation lost in November has not come back; golfdigest.com and golf.com's own clubfitter directories continue to occupy that query instead of us.
+- clubchampion.com is now the single most consistent name across queries (appears in 4 of 8), with truespecgolf.com and golftec.com close behind — chains, not independents, dominate every city query.
+- No sign the `/guides/golf-club-fitting-cost` page recovered visibility on the cost query; generic content-mill sites (thepricer.org, golfersauthority.com, mygolfspy.com) hold that spot. Worth checking indexing status (Search Console) for the directory and guide pages given two consecutive zero-visibility months.
