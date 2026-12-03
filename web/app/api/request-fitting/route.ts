@@ -170,6 +170,7 @@ export async function POST(request: Request) {
   }
   const notified = await notifyNewFittingRequest({
     relay,
+    leadId,
     shopName: dbShop?.name ?? (shopName || null),
     shopSlug: dbShop?.slug ?? (shopSlug || null),
     ownerEmail,
@@ -186,9 +187,11 @@ export async function POST(request: Request) {
       .from("fitting_requests")
       .update({
         notify_attempts: 1,
-        ...(notified ? { notified_at: new Date().toISOString() } : {}),
+        ...(notified.sent ? { notified_at: new Date().toISOString() } : {}),
         // Claimed shop: the owner has it, so it never needs relaying.
-        ...(notified && ownerEmail ? { owner_forwarded_at: new Date().toISOString() } : {}),
+        ...(notified.sent && ownerEmail ? { owner_forwarded_at: new Date().toISOString() } : {}),
+        ...(notified.sent && notified.messageId ? { notify_message_id: notified.messageId } : {}),
+        ...(notified.sent && notified.rfcMessageId ? { notify_rfc_message_id: notified.rfcMessageId } : {}),
       })
       .eq("id", leadId)
       .then(({ error }) => {

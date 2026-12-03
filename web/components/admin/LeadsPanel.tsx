@@ -10,6 +10,7 @@ import { setLeadOutcome, sendToOwner, shopOptedOut } from "@/app/admin/leads/act
 import { knownShopEmails } from "@/lib/leads/relay"
 import { buildShopMessage } from "@/lib/leads/message"
 import { normalizeWebsite } from "@/lib/moderation/normalize"
+import { hoursOld, isOverdueNew, overdueCutoffIso } from "@/lib/leads/replied"
 import { log } from "@/lib/logger"
 
 interface Lead {
@@ -88,6 +89,7 @@ export async function LeadsPanel({
   const supabase = createAdminClient()
   const term = sanitizeSearchTerm(q ?? "")
   const waiting = status === "waiting"
+  const overdueFilter = status === "overdue"
   const activeStatus = STATUSES.includes(status as (typeof STATUSES)[number]) ? status : ""
   const pageNum = Math.max(1, parseInt(page ?? "1", 10) || 1)
 
@@ -104,6 +106,13 @@ export async function LeadsPanel({
     ),
   )
 
+  const overdueCutoff = overdueCutoffIso()
+  const { count: overdueCount } = await supabase
+    .from("fitting_requests")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "new")
+    .lt("created_at", overdueCutoff)
+
   let query = supabase
     .from("fitting_requests")
     .select("*, shops(name, slug, status, phone, website, claimed_at, owner_email)", { count: "exact" })
@@ -113,6 +122,9 @@ export async function LeadsPanel({
   // Waiting = nobody with the golfer's details yet, and no result recorded.
   if (waiting) {
     query = query.is("outcome", null).is("owner_forwarded_at", null).in("status", ["new", "contacted"])
+  }
+  if (overdueFilter) {
+    query = query.eq("status", "new").lt("created_at", overdueCutoff)
   }
   if (term.length >= 2) {
     query = query.or(
@@ -143,7 +155,11 @@ export async function LeadsPanel({
 
       <FilterBar
         placeholder="Search by golfer, email, or shop…"
-        statusOptions={[{ value: "waiting", label: "waiting" }, ...STATUSES.map((s) => ({ value: s, label: s }))]}
+        statusOptions={[
+          { value: "waiting", label: "waiting" },
+          { value: "overdue", label: overdueCount ? `overdue (${overdueCount})` : "overdue" },
+          ...STATUSES.map((s) => ({ value: s, label: s })),
+        ]}
       />
 
       {error && (
@@ -152,7 +168,7 @@ export async function LeadsPanel({
 
       {leads.length === 0 ? (
         <p className="text-sm text-[var(--color-charcoal-light)]">
-          {term || activeStatus || waiting ? "No requests match these filters." : "No requests yet."}
+          {term || activeStatus || waiting || overdueFilter ? "No requests match these filters." : "No requests yet."}
         </p>
       ) : (
         <div className="space-y-4">
@@ -185,6 +201,11 @@ function LeadCard({ l, known }: { l: Lead; known?: { email: string; verified: bo
             <span className={`ml-2 text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_STYLE[l.status] ?? ""}`}>
               {l.status}
             </span>
+            {isOverdueNew(l.status, l.created_at) && (
+              <span className="ml-2 text-xs font-medium px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                overdue · {hoursOld(l.created_at)}h
+              </span>
+            )}
           </p>
           <p className="text-sm text-[var(--color-charcoal-light)] mt-0.5">
             Wants {l.fitting_type ? FITTING_LABELS[l.fitting_type] ?? l.fitting_type : "a fitting"}

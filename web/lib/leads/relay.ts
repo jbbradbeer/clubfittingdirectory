@@ -139,16 +139,21 @@ export async function forwardLeadToOwner(id: string): Promise<RelayResult> {
   })
   if (!won) return { error: "Already sent to the owner." }
 
-  const sent = await notifyNewFittingRequest({
+  const notified = await notifyNewFittingRequest({
+    leadId: id,
     shopName: shop.name, shopSlug: shop.slug, ownerEmail: shop.owner_email,
     visitorName: lead.visitor_name, visitorEmail: lead.visitor_email, visitorPhone: lead.visitor_phone ?? "",
     fittingType: lead.fitting_type ?? "", preferredDate: lead.preferred_date ?? "",
     preferredTime: lead.preferred_time ?? "", notes: lead.notes ?? "",
   })
-  if (!sent) {
+  if (!notified.sent) {
     await patchLead(id, { owner_forwarded_at: null, status: lead.status, notified_at: lead.notified_at })
     return { error: "The email to the owner didn't send. It will be retried daily." }
   }
+  await patchLead(id, {
+    ...(notified.messageId ? { notify_message_id: notified.messageId } : {}),
+    ...(notified.rfcMessageId ? { notify_rfc_message_id: notified.rfcMessageId } : {}),
+  })
   return {}
 }
 

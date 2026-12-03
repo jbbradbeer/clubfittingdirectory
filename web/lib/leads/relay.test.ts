@@ -54,7 +54,7 @@ vi.mock("@/lib/supabase/queries/shared", () => ({
 }))
 const mail = vi.hoisted(() => ({
   sendShopRequest: vi.fn(async (_: unknown) => true),
-  notifyNewFittingRequest: vi.fn(async (_: unknown) => true),
+  notifyNewFittingRequest: vi.fn(async (_: unknown) => ({ sent: true })),
   sendGolferConfirmation: vi.fn(async (_: unknown) => true),
   sendLeadReminders: vi.fn(async (_: unknown) => true),
 }))
@@ -81,7 +81,11 @@ const claimedShop = shop({ claimed_at: days(0), owner_email: "owner@shop.com" })
 beforeEach(() => {
   for (const k of Object.keys(db)) delete db[k]
   failTable = null
-  Object.values(mail).forEach((m) => { m.mockReset(); m.mockResolvedValue(true) })
+  Object.values(mail).forEach((m) => m.mockReset())
+  mail.sendShopRequest.mockResolvedValue(true)
+  mail.notifyNewFittingRequest.mockResolvedValue({ sent: true })
+  mail.sendGolferConfirmation.mockResolvedValue(true)
+  mail.sendLeadReminders.mockResolvedValue(true)
   db.fitting_requests = [lead()]
   db.outreach = []
 })
@@ -157,7 +161,7 @@ describe("forwarding to a verified owner", () => {
   })
   it("a failed forward is retried later", async () => {
     db.fitting_requests = [lead({ shops: claimedShop })]
-    mail.notifyNewFittingRequest.mockResolvedValueOnce(false)
+    mail.notifyNewFittingRequest.mockResolvedValueOnce({ sent: false })
     expect(await forwardOpenLeads()).toBe(0)
     expect(await forwardOpenLeads()).toBe(1)
   })

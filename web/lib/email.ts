@@ -3,6 +3,7 @@ import { log } from "@/lib/logger"
 import { CAL_FOUNDING_CALL_URL, SITE_URL } from "@/lib/constants"
 import { FEATURED_PERKS } from "@/lib/plans"
 import type { ShopMessage } from "@/lib/leads/message"
+import { leadRfcMessageId } from "@/lib/leads/replied"
 
 /**
  * Transactional email via Resend.
@@ -36,7 +37,11 @@ export type FittingLead = {
   notes?: string | null
   /** Unclaimed shops: what we know about reaching them (founder alert only). */
   relay?: { shopEmail: string | null; verified: boolean }
+  /** When set, the email carries a stable Message-ID so a reply can be matched. */
+  leadId?: string | null
 }
+
+export type NotifyResult = { sent: boolean; messageId?: string; rfcMessageId?: string }
 
 /* Escape user-typed text before embedding it in email HTML, so a visitor
    can't inject markup/scripts into the notification email. */
@@ -55,14 +60,14 @@ function row(label: string, value?: string | null): string {
 }
 
 /**
- * Email the founder a new fitting lead. Returns true if sent, false if skipped
- * or failed — callers should treat this as best-effort and never block on it.
+ * Email the founder a new fitting lead. sent is false if skipped or failed —
+ * callers should treat this as best-effort and never block on it.
  */
-export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolean> {
+export async function notifyNewFittingRequest(lead: FittingLead): Promise<NotifyResult> {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) {
     log.warn("email", "RESEND_API_KEY not set — skipping lead notification (lead was still saved)")
-    return false
+    return { sent: false }
   }
 
   const shopLine = lead.shopName || "a shop"
@@ -108,19 +113,28 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
     const resend = new Resend(apiKey)
     // Claimed shop: the lead goes straight to the owner (the free-claim
     // promise), with the founder cc'd for visibility. Unclaimed: founder-only.
-    const { error } = await resend.emails.send({
+    const rfcMessageId = lead.leadId ? leadRfcMessageId(lead.leadId) : undefined
+    const { data, error } = await resend.emails.send({
       from: FROM,
       to: lead.ownerEmail || NOTIFY_TO,
       ...(lead.ownerEmail ? { cc: NOTIFY_TO } : {}),
       replyTo: lead.visitorEmail,
       subject: `New fitting request — ${shopLine}`,
       html,
+      ...(lead.leadId || rfcMessageId
+        ? {
+            headers: {
+              ...(rfcMessageId ? { "Message-ID": rfcMessageId } : {}),
+              ...(lead.leadId ? { "X-CFD-Lead-Id": lead.leadId } : {}),
+            },
+          }
+        : {}),
     })
     if (error) throw error
-    return true
+    return { sent: true, messageId: data?.id, rfcMessageId }
   } catch (e) {
     log.error("email", "failed to send fitting lead notification", { error: e })
-    return false
+    return { sent: false }
   }
 }
 
