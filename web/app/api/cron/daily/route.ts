@@ -128,7 +128,8 @@ async function retryUnnotifiedLeads(): Promise<number> {
       | { name: string; slug: string; owner_email: string | null; claimed_at: string | null }
       | null
     const ownerEmail = shop?.claimed_at && shop.owner_email ? shop.owner_email : null
-    const ok = await notifyNewFittingRequest({
+    const notified = await notifyNewFittingRequest({
+      leadId: lead.id,
       shopName: shop?.name ?? lead.shop_name,
       shopSlug: shop?.slug ?? lead.shop_slug,
       ownerEmail,
@@ -144,11 +145,13 @@ async function retryUnnotifiedLeads(): Promise<number> {
       .from("fitting_requests")
       .update({
         notify_attempts: (lead.notify_attempts ?? 0) + 1,
-        ...(ok ? { notified_at: new Date().toISOString() } : {}),
-        ...(ok && ownerEmail ? { owner_forwarded_at: new Date().toISOString() } : {}),
+        ...(notified.sent ? { notified_at: new Date().toISOString() } : {}),
+        ...(notified.sent && ownerEmail ? { owner_forwarded_at: new Date().toISOString() } : {}),
+        ...(notified.sent && notified.messageId ? { notify_message_id: notified.messageId } : {}),
+        ...(notified.sent && notified.rfcMessageId ? { notify_rfc_message_id: notified.rfcMessageId } : {}),
       })
       .eq("id", lead.id)
-    if (ok) sent++
+    if (notified.sent) sent++
   }
   return sent
 }
