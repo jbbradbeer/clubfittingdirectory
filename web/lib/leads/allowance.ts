@@ -58,6 +58,21 @@ export async function takeAllowance(shop: AllowanceShop, now: Date = new Date())
   }
 }
 
+/**
+ * Who gets the held-request upgrade email: the verified owner's address, then
+ * the shop's public contact address, then the admin (to forward it).
+ */
+export function heldEmailRecipient(
+  shop: { owner_email: string | null; contact_email: string | null },
+  adminTo: string,
+): { to: string; via: "owner" | "contact" | "admin" } {
+  const owner = shop.owner_email?.trim()
+  if (owner) return { to: owner, via: "owner" }
+  const contact = shop.contact_email?.trim()
+  if (contact) return { to: contact, via: "contact" }
+  return { to: adminTo, via: "admin" }
+}
+
 /** Give the free request back when the request it was spent on didn't save. */
 export async function returnAllowance(shopId: string, stamp: string): Promise<void> {
   const { error } = await createAdminClient()

@@ -5,7 +5,7 @@ vi.mock("@/lib/supabase/admin", async () => ({
   createAdminClient: (await import("@/lib/test/memory-supabase")).memClient,
 }))
 
-import { isPaidFeatured, returnAllowance, takeAllowance } from "@/lib/leads/allowance"
+import { heldEmailRecipient, isPaidFeatured, returnAllowance, takeAllowance } from "@/lib/leads/allowance"
 import { summarizeAllowance } from "@/lib/leads/allowance-summary"
 
 const NOW = new Date("2026-12-11T12:00:00Z")
@@ -92,5 +92,22 @@ describe("summarizeAllowance (admin table)", () => {
       ["Alpha", true, false, 0],
       ["Charlie", false, true, 0],
     ])
+  })
+})
+
+describe("heldEmailRecipient (who gets the upgrade email)", () => {
+  const admin = "admin@cfd.test"
+  it("owner_email first", () => {
+    expect(heldEmailRecipient({ owner_email: "owner@shop.test", contact_email: "info@shop.test" }, admin))
+      .toEqual({ to: "owner@shop.test", via: "owner" })
+  })
+  it("then the shop's contact_email", () => {
+    expect(heldEmailRecipient({ owner_email: null, contact_email: "info@shop.test" }, admin))
+      .toEqual({ to: "info@shop.test", via: "contact" })
+    expect(heldEmailRecipient({ owner_email: "  ", contact_email: "info@shop.test" }, admin).via).toBe("contact")
+  })
+  it("then the admin address", () => {
+    expect(heldEmailRecipient({ owner_email: null, contact_email: null }, admin)).toEqual({ to: admin, via: "admin" })
+    expect(heldEmailRecipient({ owner_email: "", contact_email: " " }, admin).via).toBe("admin")
   })
 })

@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { notifyNewFittingRequest } from "@/lib/email"
 import { NOTIFY_ADMIN_TO } from "@/lib/email-guard"
 import { confirmToGolfer, knownShopEmails } from "@/lib/leads/relay"
-import { returnAllowance, takeAllowance, type Allowance } from "@/lib/leads/allowance"
+import { heldEmailRecipient, returnAllowance, takeAllowance, type Allowance } from "@/lib/leads/allowance"
 import { sendHeldRequestPayLink } from "@/lib/email"
 import { log } from "@/lib/logger"
 import { rateLimitOk, clientIp } from "@/lib/rate-limit"
@@ -181,18 +181,30 @@ export async function POST(request: Request) {
   // cron (app/api/cron/daily) retries instead of the lead sitting unseen. ──
   const ownerEmail = !held && dbShop?.claimed_at && dbShop.owner_email ? dbShop.owner_email : null
 
-  // Held: tell the shop a request is waiting (no golfer details) with its pay
-  // link; no shop email on file → the founder gets it to forward.
+  // Held: the automatic upgrade email (no golfer details) with the shop's pay
+  // link. owner_email → contact_email → admin (to forward). contact_email is
+  // read separately so a missing column (029 not applied) can't break the
+  // shop lookup above.
   let payLinkSentTo: "shop" | "admin" | "failed" = "failed"
   if (held && dbShop && leadId) {
-    const toShop = dbShop.owner_email
+    let contactEmail: string | null = null
+    try {
+      const { data } = await createAdminClient()
+        .from("shops").select("contact_email").eq("id", dbShop.id).maybeSingle()
+      contactEmail = (data as { contact_email?: string | null } | null)?.contact_email ?? null
+    } catch (e) {
+      log.warn("api/request-fitting", "contact email lookup failed", { error: e })
+    }
+    const recipient = heldEmailRecipient(
+      { owner_email: dbShop.owner_email, contact_email: contactEmail }, NOTIFY_ADMIN_TO,
+    )
+    const toShop = recipient.via !== "admin"
     const ok = await sendHeldRequestPayLink({
-      to: toShop ?? NOTIFY_ADMIN_TO,
+      to: recipient.to,
       toIsAdmin: !toShop,
       leadId,
       shopName: dbShop.name,
       slug: dbShop.slug,
-      fittingType: fittingType || null,
     })
     payLinkSentTo = ok ? (toShop ? "shop" : "admin") : "failed"
   }

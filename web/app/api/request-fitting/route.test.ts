@@ -73,11 +73,24 @@ describe("POST /api/request-fitting — one free request per shop", () => {
     }))
   })
 
-  it("no shop email on file: the pay-link email goes to the admin", async () => {
-    memDb.shops[0] = shop({ claimed_at: null, owner_email: null, free_request_used_at: "2026-10-01T00:00:00Z" })
+  it("no owner or contact email: the upgrade email goes to the admin", async () => {
+    memDb.shops[0] = shop({ claimed_at: null, owner_email: null, contact_email: null, free_request_used_at: "2026-10-01T00:00:00Z" })
     await submit()
-    expect(mail.sendHeldRequestPayLink.mock.calls[0][0]).toMatchObject({ toIsAdmin: true })
+    expect(mail.sendHeldRequestPayLink.mock.calls[0][0]).toMatchObject({ to: "jamesbradbeer3@gmail.com", toIsAdmin: true })
     expect(mail.notifyNewFittingRequest.mock.calls[0][0]).toMatchObject({ held: { payLinkSentTo: "admin" } })
+  })
+
+  it("no owner email: the upgrade email goes to the shop's contact_email", async () => {
+    memDb.shops[0] = shop({ claimed_at: null, owner_email: null, contact_email: "info@shop.test", free_request_used_at: "2026-10-01T00:00:00Z" })
+    await submit()
+    expect(mail.sendHeldRequestPayLink.mock.calls[0][0]).toMatchObject({ to: "info@shop.test", toIsAdmin: false })
+    expect(mail.notifyNewFittingRequest.mock.calls[0][0]).toMatchObject({ held: { payLinkSentTo: "shop" } })
+  })
+
+  it("owner email wins over contact_email", async () => {
+    memDb.shops[0] = shop({ contact_email: "info@shop.test", free_request_used_at: "2026-10-01T00:00:00Z" })
+    await submit()
+    expect(mail.sendHeldRequestPayLink.mock.calls[0][0]).toMatchObject({ to: "owner@shop.test" })
   })
 
   it("paid Featured shop: passes straight through, allowance untouched", async () => {

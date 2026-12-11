@@ -778,48 +778,53 @@ export async function notifyOwnerEditsLive(args: {
 
 /* ── One free request per shop (lib/leads/allowance.ts, lib/leads/held.ts) ── */
 
-/** Tells a shop that has used its free request that a golfer request is
- *  waiting, with its Featured payment link. NO golfer name, email, phone or
- *  typed notes. With no shop email on file it goes to the founder to forward. */
+/** The automatic upgrade email: sent the moment a shop that has used its free
+ *  request (and isn't paid Featured) gets another one. Signed JB, with the
+ *  shop's Featured payment link. NO golfer name, email, phone or notes.
+ *  Recipient (caller decides): owner_email → contact_email → admin to forward. */
 export async function sendHeldRequestPayLink(args: {
   to: string
   toIsAdmin: boolean
   leadId: string
   shopName: string
   slug: string
-  fittingType: string | null
 }): Promise<boolean> {
   if (!SLUG_RE.test(args.slug)) {
     log.error("email", "refusing held pay-link email: invalid slug", { slug: args.slug })
     return false
   }
   const payUrl = `${SITE_URL}/onboard/pay/${args.slug}`
-  const what = args.fittingType ? `a ${args.fittingType.replace(/_/g, " ")} fitting` : "a fitting"
+  // BTG's copy (automatic upgrade pitch). No golfer details of any kind.
+  const body =
+    "A golfer just requested a fitting at your shop through Club Fitting Directory. " +
+    "Your first request was free; to see this golfer's details and keep receiving requests, " +
+    "upgrade to Featured ($49/mo or $499/yr)"
   const forward = args.toIsAdmin
     ? `<p style="${P}"><strong>No email on file for ${escapeHtml(args.shopName)}.</strong> Forward the note below to the shop.</p><hr style="border:none;border-top:1px solid #e5e5e5;margin:16px 0;">`
     : ""
   const html = `
     <div style="${WRAP}">
       ${forward}
-      <p style="font-size:18px;font-weight:700;color:#1B4332;margin:0 0 16px;">A golfer wants ${escapeHtml(what)} at ${escapeHtml(args.shopName)}</p>
-      <p style="${P}">A golfer found <strong>${escapeHtml(args.shopName)}</strong> on Club Fitting Directory and sent a fitting request. It's waiting for you now.</p>
-      <p style="${P}">Your shop has already received its free request. To get this one, and every request after it, go Featured: $49/month or $499/year. The golfer's details are sent to you the moment payment goes through.</p>
-      <p style="margin:0 0 24px;"><a href="${payUrl}" style="${BUTTON}">Go Featured and get the request →</a></p>
-      <p style="font-size:12px;color:#6b6b6b;line-height:1.5;">Payment is handled securely by Stripe. If you haven't claimed your listing yet, the link walks you through that first. Questions? Just reply.</p>
+      <p style="${P}">Hi ${escapeHtml(args.shopName)},</p>
+      <p style="${P}">${escapeHtml(body)}:</p>
+      <p style="margin:0 0 24px;"><a href="${payUrl}" style="${BUTTON}">Upgrade to Featured</a></p>
+      <p style="${P}">JB</p>
+      <p style="font-size:12px;color:#6b6b6b;line-height:1.5;">If you haven't claimed your listing yet, the link takes you through that first.</p>
     </div>`
   const text = [
     args.toIsAdmin ? `No email on file for ${args.shopName}. Forward this to the shop:\n` : "",
-    `A golfer found ${args.shopName} on Club Fitting Directory and sent a fitting request for ${what}. It's waiting for you now.`,
+    `Hi ${args.shopName},`,
     "",
-    "Your shop has already received its free request. To get this one, and every request after it, go Featured: $49/month or $499/year. The golfer's details are sent to you the moment payment goes through.",
-    "",
+    `${body}:`,
     payUrl,
+    "",
+    "JB",
   ].join("\n")
   return deliver(
     "held request pay link",
     {
       to: args.to,
-      subject: `${args.toIsAdmin ? "Forward to shop: " : ""}A golfer request is waiting for ${args.shopName}`.replace(/[\r\n]+/g, " "),
+      subject: `${args.toIsAdmin ? "Forward to shop: " : ""}A golfer requested a fitting at ${args.shopName}`.replace(/[\r\n]+/g, " "),
       html,
       text,
     },

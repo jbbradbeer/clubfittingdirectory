@@ -17,6 +17,13 @@
 alter table public.shops
   add column if not exists free_request_used_at timestamptz;
 
+-- 1b. Public shop contact address, separate from owner_email (the verified
+--     owner's). Fallback recipient for the held-request email. Left empty:
+--     no backfill here. Not added to the 021 public column grant yet; grant
+--     it there if the site should ever show it.
+alter table public.shops
+  add column if not exists contact_email text;
+
 -- 2. Held status + when a held request was released by payment.
 alter table public.fitting_requests
   add column if not exists released_at timestamptz;
