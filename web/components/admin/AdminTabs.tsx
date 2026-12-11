@@ -15,6 +15,7 @@ export const ADMIN_TABS = [
   { href: "/admin/updates", label: "Update Requests" },
   { href: "/admin/owner-edits", label: "Owner Edits" },
   { href: "/admin/outreach", label: "Outreach" },
+  { href: "/admin/tracker", label: "Tracker" },
 ] as const
 
 export function AdminTabs() {
