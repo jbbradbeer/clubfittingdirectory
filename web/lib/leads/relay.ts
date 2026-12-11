@@ -25,6 +25,10 @@ const CONFIRMATIONS_PER_DAY = 100
 
 export type RelayResult = { error?: string }
 
+/** Held until the shop pays for Featured (lib/leads/held.ts releases it). */
+const HELD = "held_payment"
+const HELD_ERROR = "Held: this shop has used its free request. It's released when the shop goes Featured."
+
 type LeadShop = {
   id: string; name: string; slug: string; status: string
   claimed_at: string | null; owner_email: string | null
@@ -95,6 +99,7 @@ export async function sendLeadToShop(id: string, rawEmail: string): Promise<Rela
   if (!lead) return { error: "Request not found." }
   if (!shop || shop.status !== "active") return { error: "This shop is no longer listed. Help the golfer directly." }
   if (lead.outcome || lead.status === "closed") return { error: "This request is already finished." }
+  if (lead.status === HELD) return { error: HELD_ERROR }
 
   // Claimed since the page loaded: the verified owner gets it instead.
   if (shop.claimed_at && shop.owner_email) return forwardLeadToOwner(id)
@@ -131,6 +136,7 @@ export async function forwardLeadToOwner(id: string): Promise<RelayResult> {
   const lead = await loadLead(id)
   const shop = lead?.shops
   if (!lead || !shop?.claimed_at || !shop.owner_email) return { error: "This shop has no verified owner." }
+  if (lead.status === HELD) return { error: HELD_ERROR }
 
   const won = await claimOnce(id, "owner_forwarded_at", {
     status: "contacted",

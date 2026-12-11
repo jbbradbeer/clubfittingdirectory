@@ -1,4 +1,5 @@
 import { Resend } from "resend"
+import { guardRecipients, NOTIFY_ADMIN_TO } from "@/lib/email-guard"
 import { log } from "@/lib/logger"
 import { CAL_FOUNDING_CALL_URL, SITE_URL } from "@/lib/constants"
 import { FEATURED_PERKS } from "@/lib/plans"
@@ -20,7 +21,21 @@ import type { ShopMessage } from "@/lib/leads/message"
  */
 
 const FROM = process.env.BOOKING_FROM_EMAIL || "Club Fitting Directory <onboarding@resend.dev>"
-const NOTIFY_TO = process.env.BOOKING_NOTIFY_EMAIL || "jamesbradbeer3@gmail.com"
+const NOTIFY_TO = NOTIFY_ADMIN_TO
+
+/* Every send goes through here. Outside production, guardRecipients sends
+   it to the admin address instead of the shop/owner/golfer (lib/email-guard.ts). */
+function mailer(apiKey: string) {
+  const resend = new Resend(apiKey)
+  return {
+    emails: {
+      send: (
+        payload: Parameters<Resend["emails"]["send"]>[0],
+        options?: Parameters<Resend["emails"]["send"]>[1],
+      ) => resend.emails.send(guardRecipients(payload, NOTIFY_TO), options),
+    },
+  }
+}
 
 export type FittingLead = {
   shopName: string | null
@@ -36,6 +51,9 @@ export type FittingLead = {
   notes?: string | null
   /** Unclaimed shops: what we know about reaching them (founder alert only). */
   relay?: { shopEmail: string | null; verified: boolean }
+  /** The shop has used its one free request and isn't paid Featured: the
+   *  request is held. Goes to the founder only, flagged, never to the owner. */
+  held?: { payLinkSentTo: "shop" | "admin" | "failed" }
 }
 
 /* Escape user-typed text before embedding it in email HTML, so a visitor
@@ -66,6 +84,8 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
   }
 
   const shopLine = lead.shopName || "a shop"
+  // A held request never reaches the owner, whatever the caller passed.
+  const ownerTo = lead.held ? null : lead.ownerEmail || null
   // shopSlug is visitor-supplied: only build the link from a strictly valid
   // slug so a crafted value can't inject markup/links into this email.
   const safeSlug = lead.shopSlug && /^[a-z0-9-]+$/.test(lead.shopSlug) ? lead.shopSlug : null
@@ -75,6 +95,7 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
 
   const html = `
     <div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:560px;margin:0 auto;">
+      ${lead.held ? `<p style="font-size:14px;font-weight:700;color:#ffffff;background:#b45309;padding:8px 12px;border-radius:8px;margin:0 0 12px;">HELD: shop has used its free request</p>` : ""}
       <p style="font-size:18px;font-weight:700;color:#1B4332;margin:0 0 4px;">New fitting request</p>
       <p style="font-size:14px;color:#6b6b6b;margin:0 0 16px;">for <strong>${escapeHtml(shopLine)}</strong></p>
       <table style="border-collapse:collapse;width:100%;">
@@ -87,13 +108,16 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
         ${row("Notes", lead.notes)}
       </table>
       ${listingUrl ? `<p style="margin-top:16px;font-size:13px;"><a href="${escapeHtml(listingUrl)}" style="color:#1B4332;">View the shop listing →</a></p>` : ""}
+      ${lead.held ? `<p style="font-size:14px;color:#0a0a0a;line-height:1.6;">${heldNote(lead.held.payLinkSentTo)}</p>` : ""}
       <p style="margin-top:20px;font-size:12px;color:#9b9b9b;">${
-        lead.ownerEmail
+        ownerTo
           ? "This golfer found you on Club Fitting Directory — just hit reply to reach them directly."
-          : "The shop has NOT been told yet: this listing is unclaimed."
+          : lead.held
+            ? "The shop has NOT been given the golfer's details. Don't relay them until the shop pays: payment releases this request automatically."
+            : "The shop has NOT been told yet: this listing is unclaimed."
       }</p>
       ${
-        lead.ownerEmail
+        ownerTo || lead.held
           ? ""
           : `<p style="font-size:14px;color:#0a0a0a;line-height:1.6;">${
               lead.relay?.shopEmail
@@ -105,15 +129,15 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
     </div>`
 
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     // Claimed shop: the lead goes straight to the owner (the free-claim
     // promise), with the founder cc'd for visibility. Unclaimed: founder-only.
     const { error } = await resend.emails.send({
       from: FROM,
-      to: lead.ownerEmail || NOTIFY_TO,
-      ...(lead.ownerEmail ? { cc: NOTIFY_TO } : {}),
+      to: ownerTo || NOTIFY_TO,
+      ...(ownerTo ? { cc: NOTIFY_TO } : {}),
       replyTo: lead.visitorEmail,
-      subject: `New fitting request — ${shopLine}`,
+      subject: `${lead.held ? "HELD — " : ""}New fitting request — ${shopLine}`,
       html,
     })
     if (error) throw error
@@ -122,6 +146,12 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
     log.error("email", "failed to send fitting lead notification", { error: e })
     return false
   }
+}
+
+function heldNote(to: "shop" | "admin" | "failed"): string {
+  if (to === "shop") return "The shop's owner was emailed that a request is waiting, with a Featured payment link (no golfer details)."
+  if (to === "admin") return "The shop has no email on file, so the payment-link email came to you. Forward it to the shop."
+  return "The payment-link email didn't send. Send the shop its Featured link from the admin."
 }
 
 /**
@@ -163,7 +193,7 @@ export async function sendClaimConfirmation(claim: {
     </div>`
 
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: claim.claimantEmail,
@@ -244,7 +274,7 @@ export async function sendClaimApprovedEmail(args: {
     </div>`
 
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: args.ownerEmail,
@@ -313,7 +343,7 @@ export async function sendPaymentLinkEmail(args: {
     </div>`
 
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: args.ownerEmail,
@@ -386,7 +416,7 @@ export async function sendPaymentReceivedEmail(args: {
     </div>`
 
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: args.ownerEmail,
@@ -443,7 +473,7 @@ export async function notifyUpdateRequest(args: {
     </div>`
 
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: NOTIFY_TO,
@@ -492,7 +522,7 @@ export async function notifyNewSubmission(args: {
     </div>`
 
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: NOTIFY_TO,
@@ -521,7 +551,7 @@ async function deliver(
     return false
   }
   try {
-    const { error } = await new Resend(apiKey).emails.send(
+    const { error } = await mailer(apiKey).emails.send(
       { from: FROM, replyTo: NOTIFY_TO, ...payload },
       idempotencyKey ? { idempotencyKey } : undefined,
     )
@@ -651,7 +681,7 @@ export async function sendPortalMagicLink(args: {
       </p>
     </div>`
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: args.email,
@@ -692,7 +722,7 @@ export async function notifyOwnerEditSubmitted(args: {
       </p>
     </div>`
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: NOTIFY_TO,
@@ -731,7 +761,7 @@ export async function notifyOwnerEditsLive(args: {
       </p>
     </div>`
   try {
-    const resend = new Resend(apiKey)
+    const resend = mailer(apiKey)
     const { error } = await resend.emails.send({
       from: FROM,
       to: args.ownerEmail,
@@ -744,4 +774,81 @@ export async function notifyOwnerEditsLive(args: {
     log.error("email", "failed to send edits-live email", { error: e })
     return false
   }
+}
+
+/* ── One free request per shop (lib/leads/allowance.ts, lib/leads/held.ts) ── */
+
+/** The automatic upgrade email: sent the moment a shop that has used its free
+ *  request (and isn't paid Featured) gets another one. Signed JB, with the
+ *  shop's Featured payment link. NO golfer name, email, phone or notes.
+ *  Recipient (caller decides): owner_email → contact_email → admin to forward. */
+export async function sendHeldRequestPayLink(args: {
+  to: string
+  toIsAdmin: boolean
+  leadId: string
+  shopName: string
+  slug: string
+}): Promise<boolean> {
+  if (!SLUG_RE.test(args.slug)) {
+    log.error("email", "refusing held pay-link email: invalid slug", { slug: args.slug })
+    return false
+  }
+  const payUrl = `${SITE_URL}/onboard/pay/${args.slug}`
+  // BTG's copy (automatic upgrade pitch). No golfer details of any kind.
+  const body =
+    "A golfer just requested a fitting at your shop through Club Fitting Directory. " +
+    "Your first request was free; to see this golfer's details and keep receiving requests, " +
+    "upgrade to Featured ($49/mo or $499/yr)"
+  const forward = args.toIsAdmin
+    ? `<p style="${P}"><strong>No email on file for ${escapeHtml(args.shopName)}.</strong> Forward the note below to the shop.</p><hr style="border:none;border-top:1px solid #e5e5e5;margin:16px 0;">`
+    : ""
+  const html = `
+    <div style="${WRAP}">
+      ${forward}
+      <p style="${P}">Hi ${escapeHtml(args.shopName)},</p>
+      <p style="${P}">${escapeHtml(body)}:</p>
+      <p style="margin:0 0 24px;"><a href="${payUrl}" style="${BUTTON}">Upgrade to Featured</a></p>
+      <p style="${P}">JB</p>
+      <p style="font-size:12px;color:#6b6b6b;line-height:1.5;">If you haven't claimed your listing yet, the link takes you through that first.</p>
+    </div>`
+  const text = [
+    args.toIsAdmin ? `No email on file for ${args.shopName}. Forward this to the shop:\n` : "",
+    `Hi ${args.shopName},`,
+    "",
+    `${body}:`,
+    payUrl,
+    "",
+    "JB",
+  ].join("\n")
+  return deliver(
+    "held request pay link",
+    {
+      to: args.to,
+      subject: `${args.toIsAdmin ? "Forward to shop: " : ""}A golfer requested a fitting at ${args.shopName}`.replace(/[\r\n]+/g, " "),
+      html,
+      text,
+    },
+    `held-paylink-${args.leadId}`,
+  )
+}
+
+/** Founder alert: a payment released a shop's held requests. */
+export async function sendHeldReleasedNotice(args: {
+  shopName: string
+  released: number
+  forwarded: number
+}): Promise<boolean> {
+  const left = args.released - args.forwarded
+  const html = `
+    <div style="${WRAP}">
+      <p style="font-size:18px;font-weight:700;color:#1B4332;margin:0 0 16px;">Held requests released — ${escapeHtml(args.shopName)}</p>
+      <p style="${P}">The shop paid for Featured. ${args.released} held request${args.released === 1 ? "" : "s"} released; ${args.forwarded} sent to the owner with the golfer's details.</p>
+      ${left > 0 ? `<p style="${P}"><strong>${left} still need sending</strong> (no verified owner email yet, or the send failed). They're back in the Fitting Requests tab as new; the daily run retries owner sends.</p>` : ""}
+      <p><a href="${SITE_URL}/admin/leads" style="${BUTTON}">Open Fitting Requests</a></p>
+    </div>`
+  return deliver("held release notice", {
+    to: NOTIFY_TO,
+    subject: `Released ${args.released} held request${args.released === 1 ? "" : "s"} — ${args.shopName}`.replace(/[\r\n]+/g, " "),
+    html,
+  })
 }

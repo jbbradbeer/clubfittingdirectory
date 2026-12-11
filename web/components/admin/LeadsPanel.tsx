@@ -6,6 +6,7 @@ import { ActionButton } from "@/components/admin/ActionButton"
 import { FilterBar } from "@/components/admin/FilterBar"
 import { Pagination } from "@/components/admin/Pagination"
 import { LeadRelay } from "@/components/admin/LeadRelay"
+import { AllowancePanel } from "@/components/admin/AllowancePanel"
 import { setLeadOutcome, sendToOwner, shopOptedOut } from "@/app/admin/leads/actions"
 import { knownShopEmails } from "@/lib/leads/relay"
 import { buildShopMessage } from "@/lib/leads/message"
@@ -45,6 +46,9 @@ const OUTCOMES = [
 ]
 
 const STATUSES = ["new", "contacted", "booked", "closed"] as const
+/* Filter/count tiles also show requests held because the shop used its free one. */
+const HELD = "held_payment"
+const COUNTED = [...STATUSES, HELD] as const
 const PAGE_SIZE = 25
 
 const FITTING_LABELS: Record<string, string> = {
@@ -69,6 +73,7 @@ const STATUS_STYLE: Record<string, string> = {
   contacted: "bg-blue-100 text-blue-700",
   booked: "bg-[var(--color-forest)] text-white",
   closed: "bg-[var(--color-cream)] text-[var(--color-charcoal-light)]",
+  held_payment: "bg-amber-100 text-amber-800",
 }
 
 /**
@@ -88,13 +93,13 @@ export async function LeadsPanel({
   const supabase = createAdminClient()
   const term = sanitizeSearchTerm(q ?? "")
   const waiting = status === "waiting"
-  const activeStatus = STATUSES.includes(status as (typeof STATUSES)[number]) ? status : ""
+  const activeStatus = COUNTED.includes(status as (typeof COUNTED)[number]) ? status : ""
   const pageNum = Math.max(1, parseInt(page ?? "1", 10) || 1)
 
   // Status count tiles (head-only queries — cheap at any table size).
   const counts = Object.fromEntries(
     await Promise.all(
-      STATUSES.map(async (s) => {
+      COUNTED.map(async (s) => {
         const { count } = await supabase
           .from("fitting_requests")
           .select("id", { count: "exact", head: true })
@@ -132,18 +137,24 @@ export async function LeadsPanel({
 
   return (
     <div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
-        {STATUSES.map((s) => (
+      <AllowancePanel />
+
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-8">
+        {COUNTED.map((s) => (
           <div key={s} className="bg-white border border-[var(--color-border)] rounded-xl p-4">
             <p className="text-2xl font-display text-[var(--color-charcoal)]">{counts[s]}</p>
-            <p className="text-xs uppercase tracking-wider text-[var(--color-charcoal-light)] capitalize">{s}</p>
+            <p className="text-xs uppercase tracking-wider text-[var(--color-charcoal-light)] capitalize">{s === HELD ? "held" : s}</p>
           </div>
         ))}
       </div>
 
       <FilterBar
         placeholder="Search by golfer, email, or shop…"
-        statusOptions={[{ value: "waiting", label: "waiting" }, ...STATUSES.map((s) => ({ value: s, label: s }))]}
+        statusOptions={[
+          { value: "waiting", label: "waiting" },
+          ...STATUSES.map((s) => ({ value: s, label: s })),
+          { value: HELD, label: "held (unpaid)" },
+        ]}
       />
 
       {error && (
@@ -183,7 +194,7 @@ function LeadCard({ l, known }: { l: Lead; known?: { email: string; verified: bo
           <p className="font-semibold text-[var(--color-charcoal)]">
             {l.visitor_name}
             <span className={`ml-2 text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_STYLE[l.status] ?? ""}`}>
-              {l.status}
+              {l.status === HELD ? "held" : l.status}
             </span>
           </p>
           <p className="text-sm text-[var(--color-charcoal-light)] mt-0.5">
@@ -239,6 +250,12 @@ function LeadCard({ l, known }: { l: Lead; known?: { email: string; verified: bo
       </div>
 
       <div className="mt-4 pt-4 border-t border-[var(--color-border)] text-sm text-[var(--color-charcoal-light)] space-y-3">
+        {l.status === HELD && (
+          <p className="text-amber-700">
+            HELD: this shop has used its free request. The golfer&apos;s details go to the owner
+            automatically when the shop pays for Featured. Don&apos;t relay them by hand.
+          </p>
+        )}
         {l.owner_forwarded_at && <p>Sent to the verified owner on {fmtDate(l.owner_forwarded_at)}.</p>}
         {l.shop_sent_at && (
           <p>

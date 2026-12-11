@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { notifyNewFittingRequest } from "@/lib/email"
+import { NOTIFY_ADMIN_TO } from "@/lib/email-guard"
 import { confirmToGolfer, knownShopEmails } from "@/lib/leads/relay"
+import { heldEmailRecipient, returnAllowance, takeAllowance, type Allowance } from "@/lib/leads/allowance"
+import { sendHeldRequestPayLink } from "@/lib/email"
 import { log } from "@/lib/logger"
 import { rateLimitOk, clientIp } from "@/lib/rate-limit"
 import { str, isValidEmail, parseJsonBody, invalidBodyResponse, honeypotTripped } from "@/lib/api/validation"
@@ -14,6 +17,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * (the public key has no access to that table, migration 024), then best-effort:
  * claimed shop → owner emailed; unclaimed → founder alerted to relay it; golfer
  * gets a confirmation. The save always happens first so no lead is lost.
+ *
+ * ONE FREE REQUEST PER SHOP (migration 029, lib/leads/allowance.ts): once a
+ * shop that isn't paid Featured has had its free request, new ones are saved
+ * as 'held_payment'. The founder still gets every detail (flagged HELD); the
+ * shop gets a "request waiting" email with its Featured pay link and no golfer
+ * details. Paying releases them (lib/leads/held.ts).
  */
 
 const VALID_FITTING_TYPES = new Set([
@@ -80,6 +89,8 @@ export async function POST(request: Request) {
     claimed_at: string | null
     phone: string | null
     website: string | null
+    listing_tier: string | null
+    verified_expires_at: string | null
   } | null = null
   if (shopSlug) {
     try {
@@ -91,7 +102,7 @@ export async function POST(request: Request) {
       // null and silently skipping the claimed owner.
       const { data, error } = await admin
         .from("shops")
-        .select("id,name,slug,owner_email,claimed_at,phone,website")
+        .select("id,name,slug,owner_email,claimed_at,phone,website,listing_tier,verified_expires_at")
         .eq("slug", shopSlug)
         .eq("status", "active")
         .order("rating", { ascending: false, nullsFirst: false })
@@ -109,6 +120,11 @@ export async function POST(request: Request) {
   // the shop_id no longer matches a row (FK violation 23503, e.g. shop removed
   // since page-load), we retry WITHOUT the link so the lead is still captured
   // (shop_name/slug are snapshotted, so it stays readable).
+  // Free request, paid passthrough, or held. Decided before the save so the
+  // row is stored with the right status.
+  const allowance: Allowance = dbShop ? await takeAllowance(dbShop) : { decision: "paid" }
+  const held = allowance.decision === "held"
+
   let leadId: string | null = null
   try {
     // Service-role insert so we get the new row's id back (anon has INSERT
@@ -128,6 +144,7 @@ export async function POST(request: Request) {
       preferred_date: preferredDate || null,
       preferred_time: preferredTime || null,
       notes: notes || null,
+      ...(held ? { status: "held_payment" } : {}),
     }
     const { data, error } = await supabase.from("fitting_requests").insert(row).select("id").single()
     if (error) {
@@ -135,7 +152,8 @@ export async function POST(request: Request) {
         log.warn("api/request-fitting", "shop_id FK miss — saving lead without link")
         const { data: retryData, error: retryError } = await supabase
           .from("fitting_requests")
-          .insert({ ...row, shop_id: null })
+          // Unlinked: no shop to hold it for, so it's handled as before.
+          .insert({ ...row, shop_id: null, status: "new" })
           .select("id")
           .single()
         if (retryError) throw retryError
@@ -147,6 +165,9 @@ export async function POST(request: Request) {
       leadId = data?.id ?? null
     }
   } catch (e) {
+    if (dbShop && allowance.decision === "free" && allowance.stamp) {
+      await returnAllowance(dbShop.id, allowance.stamp)
+    }
     log.error("api/request-fitting", "insert failed", { error: e })
     return NextResponse.json(
       { error: "Something went wrong sending your request. Please try again." },
@@ -158,9 +179,38 @@ export async function POST(request: Request) {
   // to the owner with the founder cc'd; otherwise founder-only as before.
   // The outcome is RECORDED: notified_at stays NULL on failure so the daily
   // cron (app/api/cron/daily) retries instead of the lead sitting unseen. ──
-  const ownerEmail = dbShop?.claimed_at && dbShop.owner_email ? dbShop.owner_email : null
+  const ownerEmail = !held && dbShop?.claimed_at && dbShop.owner_email ? dbShop.owner_email : null
+
+  // Held: the automatic upgrade email (no golfer details) with the shop's pay
+  // link. owner_email → contact_email → admin (to forward). contact_email is
+  // read separately so a missing column (029 not applied) can't break the
+  // shop lookup above.
+  let payLinkSentTo: "shop" | "admin" | "failed" = "failed"
+  if (held && dbShop && leadId) {
+    let contactEmail: string | null = null
+    try {
+      const { data } = await createAdminClient()
+        .from("shops").select("contact_email").eq("id", dbShop.id).maybeSingle()
+      contactEmail = (data as { contact_email?: string | null } | null)?.contact_email ?? null
+    } catch (e) {
+      log.warn("api/request-fitting", "contact email lookup failed", { error: e })
+    }
+    const recipient = heldEmailRecipient(
+      { owner_email: dbShop.owner_email, contact_email: contactEmail }, NOTIFY_ADMIN_TO,
+    )
+    const toShop = recipient.via !== "admin"
+    const ok = await sendHeldRequestPayLink({
+      to: recipient.to,
+      toIsAdmin: !toShop,
+      leadId,
+      shopName: dbShop.name,
+      slug: dbShop.slug,
+    })
+    payLinkSentTo = ok ? (toShop ? "shop" : "admin") : "failed"
+  }
+
   let relay: { shopEmail: string | null; verified: boolean } | undefined
-  if (dbShop && !ownerEmail) {
+  if (dbShop && !ownerEmail && !held) {
     try {
       const known = (await knownShopEmails([dbShop.id])).get(dbShop.id)
       relay = { shopEmail: known?.email ?? null, verified: known?.verified ?? false }
@@ -170,6 +220,7 @@ export async function POST(request: Request) {
   }
   const notified = await notifyNewFittingRequest({
     relay,
+    ...(held ? { held: { payLinkSentTo } } : {}),
     shopName: dbShop?.name ?? (shopName || null),
     shopSlug: dbShop?.slug ?? (shopSlug || null),
     ownerEmail,
@@ -204,6 +255,8 @@ export async function POST(request: Request) {
         visitorEmail,
         shop: {
           id: dbShop.id, name: dbShop.name, slug: dbShop.slug,
+          // Held: the owner isn't sent the golfer's details yet, so the golfer
+          // gets the existing "we'll pass it on" wording (copy unchanged).
           phone: dbShop.phone, website: dbShop.website, claimed: Boolean(ownerEmail),
         },
       })
