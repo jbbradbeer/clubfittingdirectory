@@ -60,9 +60,9 @@ export const FREE_PERKS = [
     body: "We hand-verify that you actually own or run the shop when your claim is approved — then the green badge goes on your listing and on every card golfers scan. Free, and it stays.",
   },
   {
-    title: "Lead forwarding",
-    short: "Lead forwarding — fitting requests straight to your inbox",
-    body: "Every fitting request golfers submit through your listing page is forwarded straight to your inbox. No charge, no middleman.",
+    title: "Your first fitting request",
+    short: "Your first golfer fitting request — free",
+    body: "Your first golfer fitting request is free; after that, requests need Featured ($49/mo or $499/yr).",
   },
   {
     title: "Listing corrections",

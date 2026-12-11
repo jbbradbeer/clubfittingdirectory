@@ -61,9 +61,9 @@ export default async function ClaimPage({
             <p className="mt-4 mb-8 text-[var(--color-charcoal-light)] leading-relaxed">
               This listing is live in front of golfers searching for fitters. Claiming it is
               free — and always will be. Once we approve your claim, the Verified badge
-              goes on your listing at no charge, your details get corrected, and every
-              fitting request golfers submit through the page is forwarded straight to
-              your inbox.
+              goes on your listing at no charge and your details get corrected. Your
+              first golfer fitting request is free; after that, requests need Featured
+              ($49/mo or $499/yr).
             </p>
             <ClaimShopForm shopSlug={shop.slug} shopName={shop.name} source={src === "outreach" ? "outreach" : "listing_page"} />
 
@@ -79,9 +79,9 @@ export default async function ClaimPage({
                   Featured — put {shop.name} at the top
                 </h2>
                 <p className="mt-2 text-sm text-white/70 leading-relaxed">
-                  The Verified badge and the leads are yours free once your claim is
-                  approved. Featured makes sure more golfers land on your listing in
-                  the first place:
+                  The Verified badge is yours free once your claim is approved, and so is
+                  your first golfer request. Featured keeps requests coming and puts
+                  more golfers on your listing in the first place:
                 </p>
                 <ul className="mt-5 space-y-3">
                   {FEATURED_PERKS.map((perk) => (

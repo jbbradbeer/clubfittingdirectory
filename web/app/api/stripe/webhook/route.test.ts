@@ -42,12 +42,13 @@ const lead = (id: string, o: Record<string, unknown> = {}) => ({
   notified_at: "2026-12-01T00:00:00Z", shop_sent_at: null, owner_forwarded_at: null, released_at: null,
   shops: shop, ...o,
 })
-const paidEvent = (session = "cs_test_1") => new Request("http://x/api/stripe/webhook", {
+const PAYER = "payer@payer.test"
+const paidEvent = (session = "cs_test_1", payer = "owner@shop.test") => new Request("http://x/api/stripe/webhook", {
   method: "POST",
   headers: { "stripe-signature": "sig" },
   body: JSON.stringify({
     type: "checkout.session.completed",
-    data: { object: { id: session, payment_status: "paid", metadata: { shop_id: "s1", shop_slug: "tee-time", plan: "monthly" }, amount_total: 4900, customer_details: { email: "owner@shop.test" } } },
+    data: { object: { id: session, payment_status: "paid", metadata: { shop_id: "s1", shop_slug: "tee-time", plan: "monthly" }, amount_total: 4900, customer_details: { email: payer } } },
   }),
 })
 const rows = () => memDb.fitting_requests
@@ -109,5 +110,70 @@ describe("Stripe webhook releases held requests", () => {
     expect(await releaseHeldForPaidShops()).toBe(2)
     expect(await releaseHeldForPaidShops()).toBe(0)
     expect(rows()[2].status).toBe("held_payment") // s2 isn't paid
+  })
+})
+
+describe("unclaimed shop paid through the one-click pay link", () => {
+  const unclaimed = (o: Record<string, unknown> = {}) => {
+    const u = { ...shop, claimed_at: null, owner_email: null, contact_email: null, ...o }
+    memDb.shops[0] = { ...u }
+    for (const r of rows()) if (r.shop_id === "s1") r.shops = u
+    return u
+  }
+  const detailsSentTo = () =>
+    mail.notifyNewFittingRequest.mock.calls.map((c) => c[0]).filter((c) => !c.held)
+
+  it("activates the right shop and releases its held requests; payer is not made owner", async () => {
+    unclaimed({ contact_email: "info@shop.test" })
+    expect((await POST(paidEvent("cs_u1", PAYER))).status).toBe(200)
+    const s1 = memDb.shops[0]
+    expect(s1.listing_tier).toBe("featured")
+    expect(s1.claimed_at).toBeNull() // paying does not claim the listing
+    expect(s1.owner_email).toBeNull() // ...or grant owner access
+    expect(rows().filter((r) => r.shop_id === "s1" && r.released_at).map((r) => r.status)).toEqual(["contacted", "contacted"])
+    expect(rows()[2].status).toBe("held_payment") // other shop untouched
+  })
+
+  it("records the payer's email and time on the shop", async () => {
+    unclaimed()
+    await POST(paidEvent("cs_u2", PAYER.toUpperCase()))
+    expect(memDb.shops[0].featured_payer_email).toBe(PAYER)
+    expect(memDb.shops[0].featured_payer_at).toBeTruthy()
+  })
+
+  it("golfer details go to contact_email, never the payer's checkout email", async () => {
+    unclaimed({ contact_email: "info@shop.test" })
+    await POST(paidEvent("cs_u3", PAYER))
+    const sent = detailsSentTo()
+    expect(sent).toHaveLength(2)
+    for (const c of sent) {
+      expect(c.ownerEmail).toBe("info@shop.test")
+      expect(c.visitorEmail).toBe("jo@golfer.test")
+    }
+    expect(JSON.stringify([...mail.notifyNewFittingRequest.mock.calls, ...mail.sendHeldReleasedNotice.mock.calls])).not.toContain(PAYER)
+  })
+
+  it("owner_email beats contact_email; with neither, details go to the admin to forward", async () => {
+    unclaimed({ owner_email: "owner@shop.test", contact_email: "info@shop.test" })
+    await POST(paidEvent("cs_u4", PAYER))
+    expect(detailsSentTo().every((c) => c.ownerEmail === "owner@shop.test")).toBe(true)
+
+    resetMemDb({ shops: [{ ...shop }], shop_payments: [], fitting_requests: [lead("h9")] })
+    vi.clearAllMocks()
+    unclaimed()
+    await POST(paidEvent("cs_u5", PAYER))
+    const [only] = detailsSentTo()
+    expect(only.ownerEmail).toBeNull()
+    expect(only.released).toEqual({ via: "admin" })
+    expect(JSON.stringify(mail.notifyNewFittingRequest.mock.calls)).not.toContain(PAYER)
+    expect(memDb.fitting_requests[0].owner_forwarded_at).toBeTruthy() // delivered once
+  })
+
+  it("retries don't resend or re-record", async () => {
+    unclaimed({ contact_email: "info@shop.test" })
+    await POST(paidEvent("cs_u6", PAYER))
+    await POST(paidEvent("cs_u6", PAYER))
+    expect(detailsSentTo()).toHaveLength(2)
+    expect(mail.sendHeldReleasedNotice).toHaveBeenCalledTimes(1)
   })
 })

@@ -5,6 +5,7 @@ import { NOTIFY_ADMIN_TO } from "@/lib/email-guard"
 import { confirmToGolfer, knownShopEmails } from "@/lib/leads/relay"
 import { heldEmailRecipient, returnAllowance, takeAllowance, type Allowance } from "@/lib/leads/allowance"
 import { sendHeldRequestPayLink } from "@/lib/email"
+import { featuredPayUrl } from "@/lib/featured-link"
 import { log } from "@/lib/logger"
 import { rateLimitOk, clientIp } from "@/lib/rate-limit"
 import { str, isValidEmail, parseJsonBody, invalidBodyResponse, honeypotTripped } from "@/lib/api/validation"
@@ -205,6 +206,8 @@ export async function POST(request: Request) {
       leadId,
       shopName: dbShop.name,
       slug: dbShop.slug,
+      // One-click link tied to this shop (signed; works for unclaimed shops).
+      payUrl: featuredPayUrl(dbShop.id),
     })
     payLinkSentTo = ok ? (toShop ? "shop" : "admin") : "failed"
   }

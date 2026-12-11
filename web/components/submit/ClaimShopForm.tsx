@@ -45,9 +45,9 @@ export function ClaimShopForm({ shopSlug, shopName, source }: {
           </h2>
           <p className="mt-3 text-[var(--color-charcoal-light)] leading-relaxed">
             We verify every claim by hand, usually within a day or two. Once approved,
-            the Verified badge goes live on your listing — free — and fitting requests
-            golfers send through your page are forwarded straight to the email you
-            provided. Check your inbox for a confirmation.
+            the Verified badge goes live on your listing — free. Your first golfer
+            fitting request is free and comes to the email you provided; after that,
+            requests need Featured ($49/mo or $499/yr). Check your inbox for a confirmation.
           </p>
           <div className="mt-6 pt-6 border-t border-[var(--color-border)] text-left">
             <p className="font-display text-lg text-[var(--color-charcoal)] text-center">
@@ -110,7 +110,7 @@ export function ClaimShopForm({ shopSlug, shopName, source }: {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="claimant_email" className={labelClass}>Your email<Req /></label>
-            <input id="claimant_email" name="claimant_email" type="email" required maxLength={200} className={fieldClass} placeholder="Where we send edit access + leads" />
+            <input id="claimant_email" name="claimant_email" type="email" required maxLength={200} className={fieldClass} placeholder="Where we send edit access + golfer requests" />
           </div>
           <div>
             <label htmlFor="claimant_phone" className={labelClass}>Phone</label>

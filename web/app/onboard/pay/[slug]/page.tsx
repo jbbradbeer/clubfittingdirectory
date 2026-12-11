@@ -78,7 +78,7 @@ export default async function PayPage({
             <p className="mt-3 text-[var(--color-charcoal-light)] leading-relaxed">
               We verify every owner before payment — claim the listing (free, two
               minutes) and we&apos;ll approve it, usually within a day. Approval also
-              turns on your free Verified badge and lead forwarding.
+              turns on your free Verified badge and your first free golfer request.
             </p>
             <Button href={`/claim/${shop.slug}`} variant="primary" size="lg" className="mt-6">
               Claim {shop.name} — free

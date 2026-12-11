@@ -42,9 +42,9 @@ const STEPS: HowItWorksStep[] = [
     body: "Every owner is verified personally — a short call or a couple of emails to confirm you actually own or run the shop. That's why the badge means something to golfers: it can't be bought, only earned.",
   },
   {
-    title: "Badge + leads go live",
-    summary: "Free — and it stays free.",
-    body: "The green Verified badge appears on your listing and on every card golfers scan, and every fitting request submitted through your page forwards straight to your inbox. Neither ever costs a dollar.",
+    title: "Badge + first request go live",
+    summary: "The badge is free — and stays free.",
+    body: "The green Verified badge appears on your listing and on every card golfers scan, and it never costs a dollar. Your first golfer fitting request is free; after that, requests need Featured ($49/mo or $499/yr).",
   },
   {
     title: "Optional: go Featured",
@@ -62,7 +62,7 @@ const FAQS: FaqItem[] = [
   {
     question: "Is the Verified badge really free?",
     answer:
-      "Yes — the badge, lead forwarding, and listing corrections are free and always will be. Verification is about ownership, not payment. Featured is the optional paid layer on top: top placement on your local pages, AI search optimization, the newsletter rotation, and priority updates.",
+      "Yes — the badge and listing corrections are free and always will be. Verification is about ownership, not payment. Your first golfer fitting request is free too; after that, requests need Featured ($49/mo or $499/yr). Featured is the paid layer on top: top placement on your local pages, AI search optimization, the newsletter rotation, and priority updates.",
   },
   {
     question: "My listing has wrong hours or services. Can that be fixed?",
@@ -82,7 +82,7 @@ const FAQS: FaqItem[] = [
   {
     question: "What happens if I don't renew Featured?",
     answer:
-      "The top placement and newsletter rotation pause — but your Verified badge, your listing, and lead forwarding all stay live, free. Featured is a growth lever you can turn on and off; verification is yours for good.",
+      "The top placement and newsletter rotation pause, and new golfer requests are held until you're Featured again — but your Verified badge and your listing stay live, free. Verification is yours for good.",
   },
 ]
 
