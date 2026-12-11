@@ -52,7 +52,7 @@ export function buildShopMessage(r: ShopRequest): ShopMessage {
     intro: `A golfer used Club Fitting Directory to ask about a fitting at ${r.shopName}.`,
     details,
     reply: "Reply to this email and we'll check with the golfer and connect you.",
-    claim: "Or claim your listing, free. Once we confirm you run the shop, we'll send you the golfer's contact details, and future requests come straight to you.",
+    claim: "Or claim your listing, free. Once we confirm you run the shop, we'll send you the golfer's contact details. Your first golfer fitting request is free; after that, requests need Featured ($49/mo or $499/yr). — JB",
     claimUrl: `${SITE_URL}/claim/${r.shopSlug}?src=outreach`,
     footer: `You're receiving this because ${r.shopName} is listed on Club Fitting Directory. If you'd rather not get golfer requests, reply "no thanks" and we'll stop. ${MAILING_ADDRESS}`,
   }
