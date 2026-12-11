@@ -50,11 +50,11 @@ export async function OverviewPanel() {
 
   const cards: { label: string; value: number | null; href: string; urgent?: boolean }[] = [
     { label: "New fitting requests", value: newLeads, href: "/admin/leads?status=new", urgent: (newLeads ?? 0) > 0 },
-    { label: "Pending submissions", value: pendingSubs, href: "/admin/submissions?status=new", urgent: (pendingSubs ?? 0) > 0 },
-    { label: "Pending claims", value: pendingClaims, href: "/admin/submissions?status=new", urgent: (pendingClaims ?? 0) > 0 },
+    { label: "Pending submissions", value: pendingSubs, href: "/admin/submissions?status=new#submissions", urgent: (pendingSubs ?? 0) > 0 },
+    { label: "Pending claims", value: pendingClaims, href: "/admin/submissions?status=new#claims", urgent: (pendingClaims ?? 0) > 0 },
     { label: "Outreach replies waiting", value: outreachReplied, href: "/admin/outreach", urgent: (outreachReplied ?? 0) > 0 },
-    { label: "Claimed shops", value: claimedShops, href: "/admin/submissions" },
-    { label: "Featured (paying) shops", value: verifiedShops, href: "/admin/outreach" },
+    { label: "Claimed shops", value: claimedShops, href: "/admin/submissions?status=approved#claims" },
+    { label: "Featured (paying) shops", value: verifiedShops, href: "#featured" },
   ]
 
   return (
@@ -87,7 +87,7 @@ export async function OverviewPanel() {
       </div>
 
       {/* Featured listings — activation + renewals (see tasks/paid-activation-runbook.md) */}
-      <div className="mt-8 bg-white border border-[var(--color-border)] rounded-2xl shadow-card p-6">
+      <div id="featured" className="mt-8 scroll-mt-6 bg-white border border-[var(--color-border)] rounded-2xl shadow-card p-6">
         <h2 className="font-display text-lg text-[var(--color-charcoal)]">Featured listings</h2>
         <p className="text-sm text-[var(--color-charcoal-light)] mt-1">
           Stripe payments now activate automatically via the webhook. This manual

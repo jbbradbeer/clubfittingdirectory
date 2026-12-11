@@ -126,7 +126,7 @@ export async function SubmissionsPanel({
       />
 
       {/* ── Ownership claims ── */}
-      <h3 className="text-sm font-semibold uppercase tracking-wider text-[var(--color-charcoal-light)] mb-3">
+      <h3 id="claims" className="scroll-mt-6 text-sm font-semibold uppercase tracking-wider text-[var(--color-charcoal-light)] mb-3">
         Ownership claims ({claimsRes.count ?? 0})
       </h3>
       {claimsRes.error && (
@@ -146,7 +146,7 @@ export async function SubmissionsPanel({
       <Pagination page={claimPage} pageSize={PAGE_SIZE} total={claimsRes.count ?? 0} paramName="cpage" />
 
       {/* ── New-shop submissions ── */}
-      <h3 className="text-sm font-semibold uppercase tracking-wider text-[var(--color-charcoal-light)] mb-3 mt-10 pt-6 border-t border-[var(--color-border)]">
+      <h3 id="submissions" className="scroll-mt-6 text-sm font-semibold uppercase tracking-wider text-[var(--color-charcoal-light)] mb-3 mt-10 pt-6 border-t border-[var(--color-border)]">
         New-shop submissions ({subsRes.count ?? 0})
       </h3>
       {subsRes.error && (
