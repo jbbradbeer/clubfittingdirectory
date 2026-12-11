@@ -106,6 +106,8 @@ export async function POST(request: Request) {
       mode: price.recurring ? "subscription" : "payment",
       line_items: [{ price: price.id, quantity: 1 }],
       ...(shop.owner_email ? { customer_email: shop.owner_email } : {}),
+      // Ties the payment to the shop (also used to release held requests).
+      client_reference_id: shop.id,
       metadata: { shop_id: shop.id, shop_slug: shop.slug, plan },
       ...(price.recurring
         ? { subscription_data: { metadata: { shop_id: shop.id, shop_slug: shop.slug, plan } } }

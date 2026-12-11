@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache"
 import { ADMIN_COOKIE, ADMIN_SESSION_MS, tokenForPassword, isAdmin } from "@/lib/admin-auth"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { activateFeaturedShop, lapseFeaturedShop } from "@/lib/verified"
+import { releaseHeldForSlug } from "@/lib/leads/held"
 import { sendPaymentLinkEmail } from "@/lib/email"
 import { applyClaimApproval, applyRejection, applySubmissionApproval } from "@/lib/moderation/apply"
 import { isPlanKey } from "@/lib/plans"
@@ -116,6 +117,8 @@ export async function activateFeatured(formData: FormData): Promise<ActionResult
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Could not activate." }
   }
+  // Paid now: deliver anything held since the free request was used.
+  await releaseHeldForSlug(slug)
 }
 
 /* ── Lapse a Featured listing (subscription not renewed). Keeps verified_at /

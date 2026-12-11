@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { sweepExpiredFeatured } from "@/lib/verified"
 import { notifyNewFittingRequest } from "@/lib/email"
 import { forwardOpenLeads, sendDueReminders } from "@/lib/leads/relay"
+import { releaseHeldForPaidShops } from "@/lib/leads/held"
 import { log } from "@/lib/logger"
 
 /**
@@ -70,6 +71,14 @@ export async function GET(request: Request) {
     report.leadsRenotified = "error"
   }
 
+  // ── Held requests for shops that are now paid (webhook backstop) ──
+  try {
+    report.heldReleased = await releaseHeldForPaidShops()
+  } catch (e) {
+    log.error("cron/daily", "held release failed", { error: e })
+    report.heldReleased = "error"
+  }
+
   // ── Owner forwards + founder reminders ──
   try {
     report.leadsForwarded = await forwardOpenLeads()
@@ -112,7 +121,7 @@ async function retryUnnotifiedLeads(): Promise<number> {
   const { data, error } = await supabase
     .from("fitting_requests")
     .select(
-      "id, shop_slug, shop_name, visitor_name, visitor_email, visitor_phone, fitting_type, preferred_date, preferred_time, notes, notify_attempts, shops(name, slug, owner_email, claimed_at)",
+      "id, status, shop_slug, shop_name, visitor_name, visitor_email, visitor_phone, fitting_type, preferred_date, preferred_time, notes, notify_attempts, shops(name, slug, owner_email, claimed_at)",
     )
     .is("notified_at", null)
     .lt("notify_attempts", LEAD_RETRY_MAX_ATTEMPTS)
@@ -127,8 +136,11 @@ async function retryUnnotifiedLeads(): Promise<number> {
     const shop = (Array.isArray(shopRel) ? shopRel[0] : shopRel) as
       | { name: string; slug: string; owner_email: string | null; claimed_at: string | null }
       | null
-    const ownerEmail = shop?.claimed_at && shop.owner_email ? shop.owner_email : null
+    // Held requests (shop used its free one): founder-only, flagged.
+    const held = lead.status === "held_payment"
+    const ownerEmail = !held && shop?.claimed_at && shop.owner_email ? shop.owner_email : null
     const ok = await notifyNewFittingRequest({
+      ...(held ? { held: { payLinkSentTo: "failed" as const } } : {}),
       shopName: shop?.name ?? lead.shop_name,
       shopSlug: shop?.slug ?? lead.shop_slug,
       ownerEmail,

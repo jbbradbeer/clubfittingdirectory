@@ -4,6 +4,7 @@ import { getStripe } from "@/lib/stripe"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { activateFeaturedShop, lapseFeaturedShop } from "@/lib/verified"
 import { sendPaymentReceivedEmail } from "@/lib/email"
+import { releaseHeldSafely } from "@/lib/leads/held"
 import { isPlanKey, type PlanKey } from "@/lib/plans"
 import { log } from "@/lib/logger"
 
@@ -29,6 +30,11 @@ import { log } from "@/lib/logger"
  * IDEMPOTENCY: shop_payments.stripe_session_id is UNIQUE. The insert runs
  * BEFORE activation; a replayed event hits the unique constraint and returns
  * 200 without touching the shop, so an expiry can never be double-extended.
+ *
+ * HELD REQUESTS: after activation (and on duplicate deliveries, in case the
+ * first run died before finishing) the shop's held fitting requests are
+ * released to the owner (lib/leads/held.ts). That step is idempotent on its
+ * own and never fails the webhook; the daily cron is the backstop.
  */
 
 export async function POST(request: Request) {
@@ -127,6 +133,7 @@ export async function POST(request: Request) {
         log.info("api/stripe-webhook", "duplicate event — already processed", {
           session: session.id,
         })
+        await releaseHeldSafely(shopId)
         return NextResponse.json({ received: true })
       }
       throw insertErr
@@ -139,6 +146,9 @@ export async function POST(request: Request) {
       session: session.id,
       amount: session.amount_total,
     })
+
+    // Paid now: deliver anything held since the free request was used.
+    await releaseHeldSafely(shopId)
 
     // Best-effort welcome email (founder cc = payment alert). Never fails the
     // webhook — the payment row + activation are already committed.
@@ -228,6 +238,7 @@ async function handleRenewalInvoice(invoice: Stripe.Invoice) {
         log.info("api/stripe-webhook", "duplicate renewal invoice — already processed", {
           invoice: invoice.id,
         })
+        await releaseHeldSafely(shopId)
         return NextResponse.json({ received: true })
       }
       throw insertErr
@@ -240,6 +251,7 @@ async function handleRenewalInvoice(invoice: Stripe.Invoice) {
       invoice: invoice.id,
       amount: invoice.amount_paid,
     })
+    await releaseHeldSafely(shopId)
     return NextResponse.json({ received: true })
   } catch (e) {
     log.error("api/stripe-webhook", "renewal processing failed", {
