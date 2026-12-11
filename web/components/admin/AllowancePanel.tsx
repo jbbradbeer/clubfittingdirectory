@@ -19,12 +19,24 @@ export async function AllowancePanel() {
       supabase.from("fitting_requests").select("shop_id").eq("status", "held_payment").limit(1000),
       supabase
         .from("shops")
-        .select("id, name, slug, listing_tier, verified_expires_at, free_request_used_at")
-        .or("free_request_used_at.not.is.null,listing_tier.eq.featured")
+        .select("id, name, slug, listing_tier, verified_expires_at, free_request_used_at, featured_payer_email, featured_payer_at")
+        .or("free_request_used_at.not.is.null,listing_tier.eq.featured,featured_payer_email.not.is.null")
         .limit(500),
     ])
-    if (heldRes.error || shopsRes.error) throw heldRes.error ?? shopsRes.error
-    rows = summarizeAllowance(shopsRes.data ?? [], (heldRes.data ?? []).map((r) => r.shop_id))
+    let shopRows = shopsRes.data
+    let shopErr = shopsRes.error
+    if (shopErr) {
+      // Migration 030 (payer columns) may not be applied yet: show the rest.
+      const fallback = await supabase
+        .from("shops")
+        .select("id, name, slug, listing_tier, verified_expires_at, free_request_used_at")
+        .or("free_request_used_at.not.is.null,listing_tier.eq.featured")
+        .limit(500)
+      shopRows = fallback.data as typeof shopRows
+      shopErr = fallback.error
+    }
+    if (heldRes.error || shopErr) throw heldRes.error ?? shopErr
+    rows = summarizeAllowance(shopRows ?? [], (heldRes.data ?? []).map((r) => r.shop_id))
   } catch (e) {
     log.error("admin/allowance", "allowance lookup failed", { error: e })
     failed = true
@@ -49,7 +61,8 @@ export async function AllowancePanel() {
               <th className="py-1 pr-3 font-medium">Shop</th>
               <th className="py-1 pr-3 font-medium">Free request used</th>
               <th className="py-1 pr-3 font-medium">Paid</th>
-              <th className="py-1 font-medium">Held</th>
+              <th className="py-1 pr-3 font-medium">Held</th>
+              <th className="py-1 font-medium">Paid by</th>
             </tr>
           </thead>
           <tbody>
@@ -60,7 +73,10 @@ export async function AllowancePanel() {
                 </td>
                 <td className="py-1.5 pr-3">{r.freeUsed ? "Yes" : "No"}</td>
                 <td className="py-1.5 pr-3">{r.paid ? "Yes" : "No"}</td>
-                <td className={`py-1.5 ${r.held > 0 ? "font-semibold text-amber-700" : ""}`}>{r.held}</td>
+                <td className={`py-1.5 pr-3 ${r.held > 0 ? "font-semibold text-amber-700" : ""}`}>{r.held}</td>
+                <td className="py-1.5 text-xs text-[var(--color-charcoal-light)] break-all">
+                  {r.payerEmail ? `${r.payerEmail}${r.payerAt ? ` · ${r.payerAt.slice(0, 10)}` : ""}` : "—"}
+                </td>
               </tr>
             ))}
           </tbody>

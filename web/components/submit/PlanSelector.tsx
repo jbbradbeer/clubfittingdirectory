@@ -10,7 +10,7 @@ import { PayButton } from "@/components/submit/PayButton"
  * highlighted (two months free vs 12× monthly); the chosen plan feeds the
  * PayButton, which passes it to /api/checkout.
  */
-export function PlanSelector({ shopSlug, renewal }: { shopSlug: string; renewal?: boolean }) {
+export function PlanSelector({ shopSlug, token, renewal }: { shopSlug?: string; token?: string; renewal?: boolean }) {
   const [plan, setPlan] = useState<PlanKey>("annual")
 
   const options: { key: PlanKey; note: string }[] = [
@@ -60,7 +60,7 @@ export function PlanSelector({ shopSlug, renewal }: { shopSlug: string; renewal?
       </div>
 
       <div className="mt-6">
-        <PayButton shopSlug={shopSlug} plan={plan} renewal={renewal} />
+        <PayButton shopSlug={shopSlug} token={token} plan={plan} renewal={renewal} />
       </div>
     </div>
   )

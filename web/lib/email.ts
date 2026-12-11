@@ -54,6 +54,9 @@ export type FittingLead = {
   /** The shop has used its one free request and isn't paid Featured: the
    *  request is held. Goes to the founder only, flagged, never to the owner. */
   held?: { payLinkSentTo: "shop" | "admin" | "failed" }
+  /** A held request just released by payment. via = where the details went
+   *  (owner_email, contact_email, or the admin to forward). */
+  released?: { via: "owner" | "contact" | "admin" }
 }
 
 /* Escape user-typed text before embedding it in email HTML, so a visitor
@@ -86,6 +89,7 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
   const shopLine = lead.shopName || "a shop"
   // A held request never reaches the owner, whatever the caller passed.
   const ownerTo = lead.held ? null : lead.ownerEmail || null
+  const releasedToAdmin = lead.released?.via === "admin"
   // shopSlug is visitor-supplied: only build the link from a strictly valid
   // slug so a crafted value can't inject markup/links into this email.
   const safeSlug = lead.shopSlug && /^[a-z0-9-]+$/.test(lead.shopSlug) ? lead.shopSlug : null
@@ -112,12 +116,14 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
       <p style="margin-top:20px;font-size:12px;color:#9b9b9b;">${
         ownerTo
           ? "This golfer found you on Club Fitting Directory — just hit reply to reach them directly."
+          : releasedToAdmin
+            ? "The shop paid for Featured but has no email on file. Forward these details to the shop."
           : lead.held
             ? "The shop has NOT been given the golfer's details. Don't relay them until the shop pays: payment releases this request automatically."
             : "The shop has NOT been told yet: this listing is unclaimed."
       }</p>
       ${
-        ownerTo || lead.held
+        ownerTo || lead.held || releasedToAdmin
           ? ""
           : `<p style="font-size:14px;color:#0a0a0a;line-height:1.6;">${
               lead.relay?.shopEmail
@@ -137,7 +143,7 @@ export async function notifyNewFittingRequest(lead: FittingLead): Promise<boolea
       to: ownerTo || NOTIFY_TO,
       ...(ownerTo ? { cc: NOTIFY_TO } : {}),
       replyTo: lead.visitorEmail,
-      subject: `${lead.held ? "HELD — " : ""}New fitting request — ${shopLine}`,
+      subject: `${lead.held ? "HELD — " : releasedToAdmin ? "Forward to shop — " : ""}New fitting request — ${shopLine}`,
       html,
     })
     if (error) throw error
@@ -179,8 +185,8 @@ export async function sendClaimConfirmation(claim: {
         Hi ${escapeHtml(claim.claimantName)} — thanks for claiming your listing on
         Club Fitting Directory. We verify every claim by hand, usually within a
         day or two. Once approved, the free Verified badge goes live on your
-        listing and fitting requests from golfers go straight to this email
-        address.
+        listing. Your first golfer fitting request is free and comes to this
+        email address; after that, requests need Featured ($49/mo or $499/yr).
       </p>
       <p style="font-size:14px;color:#0a0a0a;line-height:1.6;margin:0 0 20px;">
         Want to skip the queue? Grab 15 minutes with the founder — we'll verify
@@ -190,6 +196,7 @@ export async function sendClaimConfirmation(claim: {
         <a href="${CAL_FOUNDING_CALL_URL}" style="display:inline-block;background:#1B4332;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 24px;border-radius:999px;">Begin verification on a call →</a>
       </p>
       <p style="font-size:12px;color:#9b9b9b;">Or just reply to this email — it reaches us directly.</p>
+      <p style="font-size:14px;color:#0a0a0a;margin:16px 0 0;">JB</p>
     </div>`
 
   try {
@@ -250,12 +257,11 @@ export async function sendClaimApprovedEmail(args: {
       <p style="font-size:14px;color:#0a0a0a;line-height:1.6;margin:16px 0;">
         Your claim is approved. The green Verified badge is now live on
         <a href="${listingUrl}" style="color:#1B4332;">your listing</a> — free,
-        permanently — and every fitting request golfers send through the page
-        lands straight in this inbox.
+        permanently. Your first golfer fitting request is free and comes to
+        this inbox. After that, requests need Featured ($49/mo or $499/yr).
       </p>
       <p style="font-size:14px;color:#0a0a0a;line-height:1.6;margin:0 0 8px;">
-        <strong>Want more golfers landing on that listing?</strong> Featured is
-        the growth layer on top:
+        <strong>Featured keeps the requests coming</strong> and adds more:
       </p>
       <ul style="font-size:14px;color:#0a0a0a;line-height:1.6;margin:0 0 16px;padding-left:20px;">
         ${perksHtml}
@@ -269,8 +275,9 @@ export async function sendClaimApprovedEmail(args: {
         Two months free on the annual plan. Secured by Stripe, cancel anytime.
       </p>
       <p style="font-size:14px;color:#0a0a0a;line-height:1.6;margin:0;">
-        Questions first? Just reply — it reaches the founder directly.
+        Questions first? Just reply — it reaches me directly.
       </p>
+      <p style="font-size:14px;color:#0a0a0a;margin:16px 0 0;">JB</p>
     </div>`
 
   try {
@@ -410,8 +417,9 @@ export async function sendPaymentReceivedEmail(args: {
         <li>Add a link to your listing from your website — "Featured on Club Fitting Directory" in the footer works. It helps your profile rank on Google, which sends more golfers through it.</li>
       </ol>
       <p style="font-size:14px;color:#0a0a0a;line-height:1.6;margin:0 0 16px;">
-        Fitting requests golfers submit on your page go straight to this email.
-        Questions, just reply.
+        As a Featured shop you get every fitting request golfers submit on your
+        page, with no limit. We send them to the shop email we have on file; if
+        that should change, just reply. — JB
       </p>
     </div>`
 
@@ -788,12 +796,14 @@ export async function sendHeldRequestPayLink(args: {
   leadId: string
   shopName: string
   slug: string
+  /** One-click signed pay link (lib/featured-link.ts); falls back to the pay page. */
+  payUrl?: string | null
 }): Promise<boolean> {
   if (!SLUG_RE.test(args.slug)) {
     log.error("email", "refusing held pay-link email: invalid slug", { slug: args.slug })
     return false
   }
-  const payUrl = `${SITE_URL}/onboard/pay/${args.slug}`
+  const payUrl = args.payUrl || `${SITE_URL}/onboard/pay/${args.slug}`
   // BTG's copy (automatic upgrade pitch). No golfer details of any kind.
   const body =
     "A golfer just requested a fitting at your shop through Club Fitting Directory. " +
@@ -809,7 +819,7 @@ export async function sendHeldRequestPayLink(args: {
       <p style="${P}">${escapeHtml(body)}:</p>
       <p style="margin:0 0 24px;"><a href="${payUrl}" style="${BUTTON}">Upgrade to Featured</a></p>
       <p style="${P}">JB</p>
-      <p style="font-size:12px;color:#6b6b6b;line-height:1.5;">If you haven't claimed your listing yet, the link takes you through that first.</p>
+      <p style="font-size:12px;color:#6b6b6b;line-height:1.5;">Payment is handled securely by Stripe. Questions? Just reply.</p>
     </div>`
   const text = [
     args.toIsAdmin ? `No email on file for ${args.shopName}. Forward this to the shop:\n` : "",
@@ -843,7 +853,7 @@ export async function sendHeldReleasedNotice(args: {
     <div style="${WRAP}">
       <p style="font-size:18px;font-weight:700;color:#1B4332;margin:0 0 16px;">Held requests released — ${escapeHtml(args.shopName)}</p>
       <p style="${P}">The shop paid for Featured. ${args.released} held request${args.released === 1 ? "" : "s"} released; ${args.forwarded} sent to the owner with the golfer's details.</p>
-      ${left > 0 ? `<p style="${P}"><strong>${left} still need sending</strong> (no verified owner email yet, or the send failed). They're back in the Fitting Requests tab as new; the daily run retries owner sends.</p>` : ""}
+      ${left > 0 ? `<p style="${P}"><strong>${left} still need sending</strong> (the send failed). They're back in the Fitting Requests tab as new; the daily run retries.</p>` : ""}
       <p><a href="${SITE_URL}/admin/leads" style="${BUTTON}">Open Fitting Requests</a></p>
     </div>`
   return deliver("held release notice", {

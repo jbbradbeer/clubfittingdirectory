@@ -12,10 +12,13 @@ import { PLANS, type PlanKey } from "@/lib/plans"
  */
 export function PayButton({
   shopSlug,
+  token,
   plan,
   renewal,
 }: {
-  shopSlug: string
+  shopSlug?: string
+  /** Signed pay-link token (held-request email); used instead of a slug. */
+  token?: string
   plan: PlanKey
   renewal?: boolean
 }) {
@@ -26,10 +29,10 @@ export function PayButton({
     setStatus("loading")
     setErrorMsg("")
     try {
-      const res = await fetch("/api/checkout", {
+      const res = await fetch(token ? "/api/checkout/link" : "/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ shop_slug: shopSlug, plan }),
+        body: JSON.stringify(token ? { token, plan } : { shop_slug: shopSlug, plan }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.url) {

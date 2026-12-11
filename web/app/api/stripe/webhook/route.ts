@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { activateFeaturedShop, lapseFeaturedShop } from "@/lib/verified"
 import { sendPaymentReceivedEmail } from "@/lib/email"
 import { releaseHeldSafely } from "@/lib/leads/held"
+import { recordFeaturedPayer } from "@/lib/leads/payer"
 import { isPlanKey, type PlanKey } from "@/lib/plans"
 import { log } from "@/lib/logger"
 
@@ -147,7 +148,10 @@ export async function POST(request: Request) {
       amount: session.amount_total,
     })
 
-    // Paid now: deliver anything held since the free request was used.
+    // Record who paid (for admin review only), then deliver anything held
+    // since the free request was used. Golfer details go to the shop's
+    // on-file address, never to this payer email.
+    await recordFeaturedPayer(shopId, session.customer_details?.email)
     await releaseHeldSafely(shopId)
 
     // Best-effort welcome email (founder cc = payment alert). Never fails the

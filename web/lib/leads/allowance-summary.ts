@@ -8,12 +8,16 @@ export type AllowanceRow = {
   freeUsed: boolean
   paid: boolean
   held: number
+  payerEmail: string | null
+  payerAt: string | null
 }
 
 type ShopIn = {
   id: string; name: string; slug: string
   listing_tier: string | null; verified_expires_at: string | null
   free_request_used_at: string | null
+  featured_payer_email?: string | null
+  featured_payer_at?: string | null
 }
 
 export function summarizeAllowance(shops: ShopIn[], heldShopIds: (string | null)[], now: Date = new Date()): AllowanceRow[] {
@@ -27,6 +31,8 @@ export function summarizeAllowance(shops: ShopIn[], heldShopIds: (string | null)
       freeUsed: Boolean(s.free_request_used_at),
       paid: isPaidFeatured(s, now),
       held: held.get(s.id) ?? 0,
+      payerEmail: s.featured_payer_email ?? null,
+      payerAt: s.featured_payer_at ?? null,
     }))
     .sort((a, b) => b.held - a.held || a.name.localeCompare(b.name))
 }
