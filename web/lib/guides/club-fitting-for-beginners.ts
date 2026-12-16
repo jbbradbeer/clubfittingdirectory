@@ -58,7 +58,9 @@ export const clubFittingForBeginnersGuide: Guide = {
       text: [
         "A basic length-lie-grip check runs $40–$100 at many shops — the median entry-level fitting across the 250 shops in ",
         { text: "our directory", href: "/directory" },
-        " that publish prices is $99, and half start under $100. Simulator studios and driving ranges are often the cheapest door in (median $75). You don't need new clubs, either: a fitter can measure and adjust a used or hand-me-down set, and buying used clubs to your fitted specs is the best value in golf.",
+        " that publish prices is $99, and half start under $100. Simulator studios and driving ranges are often the cheapest door in (median $75). You don't need new clubs, either: a fitter can measure and adjust a used or hand-me-down set, and buying used clubs to your fitted specs is the best value in golf. Our ",
+        { text: "golf club fitting cost guide", href: "/guides/golf-club-fitting-cost" },
+        " has the full price breakdown.",
       ],
     },
     {

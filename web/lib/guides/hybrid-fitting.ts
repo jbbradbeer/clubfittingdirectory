@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const hybridFittingGuide: Guide = {
   slug: "hybrid-fitting",
-  metaTitle: "Hybrid and Fairway Wood Fitting: Gaps, Lofts & What to Expect (2026)",
+  metaTitle: "Hybrid and Fairway Wood Fitting: Gaps and Lofts (2026)",
   metaDescription:
     "How hybrid and fairway wood fitting works, what loft gaps to aim for, when a hybrid beats a long iron or fairway wood, and where to get fitted for the top of your bag.",
   targetKeyword: "hybrid fitting",

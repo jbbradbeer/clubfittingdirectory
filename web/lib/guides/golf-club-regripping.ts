@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const golfClubRegrippingGuide: Guide = {
   slug: "golf-club-regripping",
-  metaTitle: "Golf Club Regripping: Cost, When to Do It & Where to Go (2026)",
+  metaTitle: "Golf Club Regripping: Cost, When and Where to Go (2026)",
   metaDescription:
     "How much does regripping golf clubs cost in 2026? $12–$30 per club all-in. When to regrip, DIY vs. professional, how grip size affects your game, and where to find a shop near you.",
   targetKeyword: "golf club regripping",

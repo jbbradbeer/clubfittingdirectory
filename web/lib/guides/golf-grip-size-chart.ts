@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const golfGripSizeChartGuide: Guide = {
   slug: "golf-grip-size-chart",
-  metaTitle: "Golf Grip Size Chart: Hand Measurement + Diameter Tables (2026)",
+  metaTitle: "Golf Grip Size Chart: Hand Measurement + Diameters (2026)",
   metaDescription:
     "The complete golf grip size chart — hand length table, glove size guide, exact diameter specs, tape wrap counts, and ladies'/junior sizing. Find your size in 60 seconds.",
   targetKeyword: "golf grip size chart",

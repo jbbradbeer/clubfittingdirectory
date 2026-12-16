@@ -91,7 +91,11 @@ export const whereToGetFittedGuide: Guide = {
       items: [
         "Does it use a launch monitor? Dynamic, data-based fitting beats static measurements alone.",
         "How wide is the selection? More heads and shafts means a better-matched result.",
-        "What's the fee policy? Ask whether the fitting fee is credited toward a purchase.",
+        [
+          "What's the fee policy? Ask whether the ",
+          { text: "fitting fee", href: "/guides/golf-club-fitting-cost" },
+          " is credited toward a purchase.",
+        ],
         "What do reviews say? Look for golfers praising the fitter's patience and explanation, not just the products.",
         "Is it convenient? You're more likely to follow through (and return) if it's close to home.",
       ],
@@ -105,7 +109,9 @@ export const whereToGetFittedGuide: Guide = {
         { text: "club fitters", href: "/category/club-fitters" },
         ", ",
         { text: "retailers", href: "/category/golf-retailers" },
-        ", and simulator studios — filtered by location, with ratings and services for each — or jump straight to your state to see what's nearby.",
+        ", and simulator studios — filtered by location, with ratings and services for each — or jump straight to ",
+        { text: "your state", href: "/states" },
+        " to see what's nearby.",
       ],
     },
     {

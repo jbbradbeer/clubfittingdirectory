@@ -140,6 +140,13 @@ export const GUIDES: Guide[] = [
   loftLieAdjustmentGuide,
 ]
 
+/** The <title> exactly as rendered. Absolute, like the state and city pages: the
+    layout's "| Club Fitting Directory" suffix costs 25 of the ~60 characters
+    Google shows, and pushed nearly every guide title past the cut. */
+export function guideTitle(guide: Guide): { absolute: string } {
+  return { absolute: guide.metaTitle }
+}
+
 export function getAllGuides(): Guide[] {
   return GUIDES
 }

@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const mizunoFittingGuide: Guide = {
   slug: "mizuno-fitting",
-  metaTitle: "Mizuno Club Fitting: Shaft Optimizer, Where to Get Fitted (2026)",
+  metaTitle: "Mizuno Club Fitting: Shaft Optimizer, Where to Go (2026)",
   metaDescription:
     "How Mizuno's Shaft Optimizer picks the right iron shaft for your swing, what to expect at a Mizuno fitting, how the Fitting Network works, and whether a Mizuno-specific session beats a multi-brand studio.",
   targetKeyword: "mizuno fitting",

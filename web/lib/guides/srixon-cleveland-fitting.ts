@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const srixonClevelandFittingGuide: Guide = {
   slug: "srixon-cleveland-fitting",
-  metaTitle: "Srixon and Cleveland Fitting: What Happens, Where to Get Fitted (2026)",
+  metaTitle: "Srixon and Cleveland Fitting: What Happens, Where to Go",
   metaDescription:
     "What to expect at a Srixon or Cleveland fitting, how the two brands share fitting events, what makes Cleveland wedge fitting different, and where to find an authorized fitter near you.",
   targetKeyword: "srixon fitting",

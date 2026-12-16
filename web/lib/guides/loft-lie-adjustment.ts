@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const loftLieAdjustmentGuide: Guide = {
   slug: "loft-lie-adjustment",
-  metaTitle: "Loft and Lie Adjustment: Cost, When to Do It, Where to Get It Done (2026)",
+  metaTitle: "Loft and Lie Adjustment: Cost, When and Where to Go (2026)",
   metaDescription:
     "What loft and lie adjustment costs, how much clubs can safely be bent, the difference between forged and cast, warranty risks to know, and where to find a shop near you.",
   targetKeyword: "loft and lie adjustment",

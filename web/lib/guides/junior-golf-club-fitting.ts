@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const juniorGolfClubFittingGuide: Guide = {
   slug: "junior-golf-club-fitting",
-  metaTitle: "Junior Golf Club Fitting: When Does Your Kid Need One? (2026)",
+  metaTitle: "Junior Golf Club Fitting: When Do Kids Need One? (2026)",
   metaDescription:
     "When does a junior golfer need a club fitting? The growth-rate problem, the height-chart method, and when a full fitting makes sense vs. a simple size check.",
   targetKeyword: "junior golf club fitting",

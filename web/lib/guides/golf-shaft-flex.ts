@@ -134,7 +134,11 @@ export const golfShaftFlexGuide: Guide = {
     {
       type: "paragraph",
       text: [
-        "Charts tell you where to start testing. A dynamic fitting — hitting actual shots with candidate shafts while a launch monitor records ball speed, launch angle, spin rate, and shot shape — tells you which shaft works for your specific delivery. The fitter watches shot dispersion: the size and shape of your pattern across eight to ten swings. A shaft that improves your best shot but widens the spread of your misses is the wrong shaft. Most independent fitting shops offer a driver shaft session for $50–$100, often credited toward a shaft purchase. Use our ",
+        "Charts tell you where to start testing. A dynamic fitting — hitting actual shots with candidate shafts while a launch monitor records ball speed, launch angle, spin rate, and shot shape — tells you which shaft works for your specific delivery. The fitter watches shot dispersion: the size and shape of your pattern across eight to ten swings. A shaft that improves your best shot but widens the spread of your misses is the wrong shaft. Most ",
+        { text: "independent fitting shops", href: "/category/club-fitters" },
+        " offer a driver shaft session for $50–$100, often credited toward a shaft purchase (more in our ",
+        { text: "fitting cost guide", href: "/guides/golf-club-fitting-cost" },
+        "). Use our ",
         { text: "free shaft flex calculator", href: "/tools/golf-shaft-flex-calculator" },
         " to find your starting band, then find a fitter near you to confirm it with real data.",
       ],

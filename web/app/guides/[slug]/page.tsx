@@ -2,8 +2,9 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { Clock, ArrowRight, UserRound } from "lucide-react"
-import { getGuideBySlug, getAllGuideSlugs } from "@/lib/guides"
+import { getGuideBySlug, getAllGuideSlugs, guideTitle } from "@/lib/guides"
 import { PageHeader } from "@/components/layout/PageHeader"
+import { FindAFitter } from "@/components/guides/FindAFitter"
 import { GuideBody } from "@/components/guides/GuideBody"
 import { FaqSection } from "@/components/seo/FaqSection"
 import { SectionHeader } from "@/components/ui/SectionHeader"
@@ -12,7 +13,7 @@ import {
   buildArticleSchema,
   buildGuideBreadcrumbSchema,
 } from "@/lib/structured-data"
-import { isCoreGuide, robotsFor } from "@/lib/index-policy"
+import { guideIndexing, isCoreGuide, robotsForIndexing } from "@/lib/index-policy"
 import { JsonLd } from "@/components/seo/JsonLd"
 
 interface PageProps {
@@ -35,10 +36,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const url = `${SITE_URL}/guides/${guide.slug}`
   return {
-    title: guide.metaTitle,
+    title: guideTitle(guide),
     description: guide.metaDescription,
     alternates: { canonical: url },
-    ...robotsFor(isCoreGuide(guide.slug)),
+    ...robotsForIndexing(guideIndexing(guide.slug)),
     openGraph: {
       title: guide.metaTitle,
       description: guide.metaDescription,
@@ -99,6 +100,10 @@ export default async function GuidePage({ params }: PageProps) {
           <GuideBody blocks={guide.blocks} keyTakeaways={guide.keyTakeaways} guideSlug={guide.slug} />
         </div>
       </article>
+
+      {/* Core guides hand readers (and crawlers) on to the strongest city, state
+          and category pages. */}
+      {isCoreGuide(guide.slug) && <FindAFitter guideSlug={guide.slug} />}
 
       {/* FAQ (visible + FAQPage JSON-LD) */}
       <FaqSection items={guide.faqs} heading="Frequently asked questions" />
