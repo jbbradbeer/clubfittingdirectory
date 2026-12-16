@@ -49,6 +49,9 @@ export function createStaticClient() {
  *
  * Why it exists: revalidatePath("/sitemap.xml") rebuilt the file but could
  * still reuse a cached database response, so hidden shops stayed listed.
+ *
+ * The 1-hour lifetime matches the sitemaps' own `revalidate`. It must not be
+ * longer: an hourly sitemap rebuild would just re-read the same old response.
  */
 export const LISTING_SET_TAG = "listing-set"
 
@@ -56,7 +59,7 @@ export function createListingSetClient() {
   return createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     global: {
       fetch: (input, init) =>
-        fetch(input, { ...init, next: { tags: [LISTING_SET_TAG], revalidate: 86400 } }),
+        fetch(input, { ...init, next: { tags: [LISTING_SET_TAG], revalidate: 3600 } }),
     },
   })
 }

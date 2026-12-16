@@ -13,9 +13,12 @@ export const INDEXNOW_KEY = "3cf84492f1f81eb314d251f5d0d1403b"
 
 /**
  * Fire-and-forget ping. Never throws — indexing hints must not break the
- * caller (e.g. the revalidation webhook).
+ * caller (e.g. the revalidation webhook). Production only: the URLs are always
+ * the live site's, so a preview or local run would report changes that never
+ * happened there.
  */
 export async function pingIndexNow(paths: string[]): Promise<void> {
+  if (process.env.VERCEL_ENV !== "production") return
   if (paths.length === 0) return
   try {
     const res = await fetch("https://api.indexnow.org/indexnow", {

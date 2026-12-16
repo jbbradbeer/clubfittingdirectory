@@ -62,11 +62,13 @@ interface TopFittersTableProps {
   showCity?: boolean
   /** Heading noun — category pages pass their own label (e.g. "Retailers"). */
   noun?: string
+  /** The rows were narrowed to listings that pass isCoreListing; say so. */
+  detailedOnly?: boolean
 }
 
 const MIN_ROWS = 3
 
-export function TopFittersTable({ shops, place, year, showCity = true, noun = "Club Fitters" }: TopFittersTableProps) {
+export function TopFittersTable({ shops, place, year, showCity = true, noun = "Club Fitters", detailedOnly = false }: TopFittersTableProps) {
   const top = rankTopFitters(shops)
   if (top.length < MIN_ROWS) return null
 
@@ -125,8 +127,11 @@ export function TopFittersTable({ shops, place, year, showCity = true, noun = "C
           </table>
         </div>
         <p className="mt-3 text-xs text-[var(--color-charcoal-light)]">
-          Methodology: ranked by Google rating from the {shops.length} shops listed on this
-          page, with ties broken by verified fitting details (published prices, launch
+          Methodology: ranked by Google rating from the {shops.length} shops{" "}
+          {detailedOnly
+            ? "on this page with the fullest fitting details on record or a verified owner"
+            : "listed on this page"}
+          , with ties broken by verified fitting details (published prices, launch
           monitor tech). Prices and launch monitor details come from each shop&apos;s own
           website; &ldquo;—&rdquo; means the shop hasn&rsquo;t published it yet.
         </p>

@@ -9,21 +9,27 @@ import {
 import { SHOP_TYPES } from "@/lib/shop-types"
 import { getAllGuides } from "@/lib/guides"
 import { SITE_URL } from "@/lib/constants"
-import { isCoreCity, isCoreGuide, isCoreState } from "@/lib/index-policy"
+import {
+  categoryIndexing, cityIndexing, guideIndexing, inSitemap, listingIndexing, stateIndexing,
+} from "@/lib/index-policy"
 import { rethrowQueryError } from "@/lib/utils"
 
 /**
  * Builds the URL list for both sitemaps:
  *   /sitemap.xml      coreOnly  — what Google should index (lib/index-policy.ts)
- *   /sitemap-all.xml  everything indexable — submitted to Bing by hand and
- *                     deliberately NOT listed in robots.txt, where Google reads it
+ *   /sitemap-all.xml  everything indexable, for Bing and other engines
+ * Both are listed in robots.txt. Google can therefore read the second one too;
+ * the non-core pages in it carry a Googlebot-only noindex.
+ *
+ * Inclusion goes through the same *Indexing helpers the pages build their robots
+ * tags from, so a listed URL is never a noindexed page.
  *
  * Priority guide: 1.0 home, 0.9 state/category, 0.8 listings/guides, 0.5 utility.
  */
 export async function buildSitemap(coreOnly: boolean): Promise<MetadataRoute.Sitemap> {
   /* Fetch all dynamic routes in parallel */
   /* RETHROW on failure (don't fall back to []): a swallowed error here would
-     publish a sitemap with only the static routes and cache it for a day —
+     publish a sitemap with only the static routes and cache it —
      Google would see ~1,000 listing URLs vanish. Throwing makes the ISR
      regeneration fail, so Next keeps serving the last good sitemap. */
   const [slugs, stateCodes, citySlugs, typeCounts, core] = await Promise.all([
@@ -43,9 +49,11 @@ export async function buildSitemap(coreOnly: boolean): Promise<MetadataRoute.Sit
     throw new Error("sitemap: zero core listings — refusing to publish a hollowed-out sitemap")
   }
 
-  /* No lastModified on data pages: shops.updated_at is reset by bulk database
-     edits (902 pages once claimed the same day), and a date Google learns to
-     distrust is worse than none. Guides carry a real, hand-set date. */
+  /* lastModified: listings use shops.updated_at, guides their hand-set content
+     date. Listings used to carry none, because a bulk database edit stamps every
+     row it touches with the same day (902 once). Keep bulk scripts to rows that
+     really change, or Google learns to ignore the date. City, state and static
+     pages have no single date of their own, so they carry none. */
 
   /* ── Static pages ── */
   const staticRoutes: MetadataRoute.Sitemap = [
@@ -128,7 +136,7 @@ export async function buildSitemap(coreOnly: boolean): Promise<MetadataRoute.Sit
 
   /* ── State index pages (/state/tx, /state/ca, …) ── */
   const stateRoutes: MetadataRoute.Sitemap = stateCodes
-    .filter((code) => !coreOnly || isCoreState(core.states.get(code.toUpperCase()) ?? 0))
+    .filter((code) => inSitemap(stateIndexing(core.states.get(code.toUpperCase()) ?? 0), coreOnly))
     .map((code) => ({
     url:             `${SITE_URL}/state/${code.toLowerCase()}`,
     changeFrequency: "weekly" as const,
@@ -140,7 +148,7 @@ export async function buildSitemap(coreOnly: boolean): Promise<MetadataRoute.Sit
      with zero shops calls notFound() (404), so listing it here would put a
      dead URL in the sitemap — which hurts SEO. ── */
   const categoryRoutes: MetadataRoute.Sitemap = SHOP_TYPES
-    .filter((t) => (typeCounts[t.dbType] ?? 0) > 0)
+    .filter((t) => inSitemap(categoryIndexing(typeCounts[t.dbType] ?? 0), coreOnly))
     .map((t) => ({
       url:             `${SITE_URL}/category/${t.slug}`,
       changeFrequency: "weekly" as const,
@@ -153,8 +161,8 @@ export async function buildSitemap(coreOnly: boolean): Promise<MetadataRoute.Sit
      (getAllCitySlugs) mirrors the robots gate on the city page itself, so
      the sitemap never lists a noindexed page nor omits an indexable one. */
   const cityRoutes: MetadataRoute.Sitemap = citySlugs
-    .filter(({ indexable }) => indexable)
-    .filter(({ citySlug }) => !coreOnly || isCoreCity(core.cities.get(citySlug) ?? 0))
+    .filter(({ citySlug, indexable }) =>
+      inSitemap(cityIndexing(indexable, core.cities.get(citySlug) ?? 0), coreOnly))
     .map(({ citySlug }) => ({
       url:             `${SITE_URL}/city/${citySlug}`,
       changeFrequency: "weekly" as const,
@@ -163,21 +171,22 @@ export async function buildSitemap(coreOnly: boolean): Promise<MetadataRoute.Sit
 
   /* ── Guide / content-hub articles (/guides/[slug]) ──
      Editorial pages that target informational keywords and funnel readers
-     into the directory. Use each guide's dateModified for an accurate lastmod. ── */
+     into the directory. lastmod is the guide's own content date. ── */
   const guideRoutes: MetadataRoute.Sitemap = getAllGuides()
-    .filter((g) => !coreOnly || isCoreGuide(g.slug))
+    .filter((g) => inSitemap(guideIndexing(g.slug), coreOnly))
     .map((g) => ({
     url:             `${SITE_URL}/guides/${g.slug}`,
-    ...(g.dateModified ? { lastModified: new Date(g.dateModified) } : {}),
+    lastModified:    new Date(g.dateModified || g.datePublished),
     changeFrequency: "monthly" as const,
     priority:        0.8,
   }))
 
   /* ── Individual listing pages (/listing/[slug]) ── */
   const listingRoutes: MetadataRoute.Sitemap = slugs
-    .filter(({ slug }) => !coreOnly || core.listings.has(slug))
-    .map(({ slug }) => ({
+    .filter(({ slug }) => inSitemap(listingIndexing(core.listings.has(slug)), coreOnly))
+    .map(({ slug, updated_at }) => ({
       url:             `${SITE_URL}/listing/${slug}`,
+      ...(updated_at ? { lastModified: new Date(updated_at) } : {}),
       changeFrequency: "monthly" as const,
       priority:        0.8,
     }))

@@ -65,6 +65,15 @@ export function isCoreState(coreShops: number): boolean {
   return coreShops >= MIN_CORE_SHOPS_PER_STATE
 }
 
+/**
+ * All-engine gate for city pages. A lone-shop page is thin, so it is hidden
+ * from everyone unless the "Other fitters near {city}" module lifts it to a
+ * real comparison (3+ fitters on the page, its own shops plus nearby ones).
+ */
+export function isCityIndexable(shopCount: number, totalFitters: number): boolean {
+  return shopCount >= 2 || totalFitters >= 3
+}
+
 /** Guides kept in Google for now: our own data, plus the main buying questions. */
 export const CORE_GUIDES: ReadonlySet<string> = new Set([
   "golf-club-fitting",
@@ -109,6 +118,46 @@ export function countCore(
     if (row.city) bump(counts.cities, toCitySlug(row.city, row.state_code))
   }
   return counts
+}
+
+/**
+ * Who may index one page: `all` = any engine, `google` = Google as well.
+ * Pages turn it into robots metadata (robotsForIndexing) and the sitemaps turn
+ * it into a yes/no (inSitemap), so a sitemap can never list a noindexed page.
+ *
+ * `coreShops` is undefined when the count query failed: the page then stays
+ * visible to Google rather than being hidden by a database blip.
+ */
+export type Indexing = { all: boolean; google: boolean }
+
+export function listingIndexing(isCore: boolean): Indexing {
+  return { all: true, google: isCore }
+}
+
+export function cityIndexing(indexable: boolean, coreShops: number | undefined): Indexing {
+  return { all: indexable, google: indexable && (coreShops === undefined || isCoreCity(coreShops)) }
+}
+
+export function stateIndexing(coreShops: number | undefined): Indexing {
+  return { all: true, google: coreShops === undefined || isCoreState(coreShops) }
+}
+
+/** A category with no shops is a 404, so it belongs in no sitemap. */
+export function categoryIndexing(shopCount: number): Indexing {
+  return { all: shopCount > 0, google: shopCount > 0 }
+}
+
+export function guideIndexing(slug: string): Indexing {
+  return { all: true, google: isCoreGuide(slug) }
+}
+
+export function inSitemap(page: Indexing, coreOnly: boolean): boolean {
+  return page.all && (!coreOnly || page.google)
+}
+
+export function robotsForIndexing(page: Indexing, enabled: boolean = GOOGLE_CORE_ONLY): Pick<Metadata, "robots"> {
+  if (!page.all) return { robots: { index: false, follow: true } }
+  return robotsFor(page.google, enabled)
 }
 
 /**

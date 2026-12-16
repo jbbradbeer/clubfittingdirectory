@@ -5,7 +5,9 @@ import { rateLimitOk, rateLimitPeek, clientIp } from "@/lib/rate-limit"
 import { LISTING_SET_TAG } from "@/lib/supabase/server"
 import { log } from "@/lib/logger"
 import { pingIndexNow } from "@/lib/indexnow"
-import { pathsForShop, listingSetChanged, mapNeedsRefresh, type ShopRow } from "@/lib/revalidate-paths"
+import {
+  pathsForShop, listingSetChanged, listingSetDataChanged, mapNeedsRefresh, SITEMAP_PATHS, type ShopRow,
+} from "@/lib/revalidate-paths"
 
 /**
  * On-demand revalidation endpoint.
@@ -85,15 +87,13 @@ export async function POST(request: Request) {
   const paths = new Set<string>([...pathsForShop(flat), ...(oldRecord ? pathsForShop(oldRecord) : [])])
 
   // Inserts, deletes, and hiding/renaming a listing change the shop COUNT, so the site-wide aggregates need
-  // refreshing too: homepage stats, the directory shell, the states index and
-  // the sitemap. A plain content edit (UPDATE) does not touch counts, so we skip
+  // refreshing too: homepage stats, the directory shell and the states index.
+  // A plain content edit (UPDATE) does not touch counts, so we skip
   // these to keep the blast radius — and the write count — as small as possible.
   if (listingSetChanged(type, record, oldRecord)) {
     paths.add("/")
     paths.add("/directory")
     paths.add("/states")
-    paths.add("/sitemap.xml")
-    paths.add("/sitemap-all.xml")
   }
   if (mapNeedsRefresh(type, record, oldRecord)) paths.add("/map")
 
@@ -117,11 +117,12 @@ export async function POST(request: Request) {
 
   // Expire the cached "every shop" reads first, so the sitemaps rebuild from
   // fresh data rather than a cached database response.
-  if (listingSetChanged(type, record, oldRecord)) revalidateTag(LISTING_SET_TAG, { expire: 0 })
-  for (const p of paths) revalidatePath(p)
+  if (listingSetDataChanged(type, record, oldRecord)) revalidateTag(LISTING_SET_TAG, { expire: 0 })
+  for (const p of [...paths, ...SITEMAP_PATHS]) revalidatePath(p)
 
-  // Nudge Bing/AI search to recrawl the refreshed pages (never throws).
+  // Nudge Bing/AI search to recrawl the refreshed pages (never throws). Pages
+  // only: IndexNow takes page URLs, not sitemaps.
   await pingIndexNow([...paths])
 
-  return NextResponse.json({ ok: true, type, revalidated: [...paths] })
+  return NextResponse.json({ ok: true, type, revalidated: [...paths, ...SITEMAP_PATHS] })
 }

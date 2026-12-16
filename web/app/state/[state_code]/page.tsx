@@ -15,13 +15,13 @@ import { LedgerList } from "@/components/directory/LedgerList"
 import { Button } from "@/components/ui/Button"
 import { ChipLink } from "@/components/ui/ChipLink"
 import { SITE_NAME, SITE_URL } from "@/lib/constants"
-import { isCoreCity, isCoreState, robotsFor } from "@/lib/index-policy"
+import { isCoreCity, isCoreListing, robotsForIndexing, stateIndexing } from "@/lib/index-policy"
 import { logQueryError, rethrowQueryError } from "@/lib/utils"
 import { buildItemListSchema, buildStateBreadcrumbSchema } from "@/lib/structured-data"
 import { JsonLd } from "@/components/seo/JsonLd"
 import { FaqSection } from "@/components/seo/FaqSection"
 import { RelatedGuides } from "@/components/seo/RelatedGuides"
-import { stateIntro, stateFaqs, DIRECTORY_YEAR } from "@/lib/seo-content"
+import { stateIntro, placeFaqs, expandCityName, DIRECTORY_YEAR } from "@/lib/seo-content"
 import { TopFittersTable } from "@/components/seo/TopFittersTable"
 import { shopTypeCountPhrase } from "@/lib/shop-types"
 
@@ -60,7 +60,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     // Always lowercase: /state/TX renders too (dynamicParams), and a raw-param
     // canonical would let Google index both casings as separate pages.
     alternates: { canonical: `${SITE_URL}/state/${state_code.toLowerCase()}` },
-    ...robotsFor(core ? isCoreState(core.states.get(code) ?? 0) : true),
+    ...robotsForIndexing(stateIndexing(core ? (core.states.get(code) ?? 0) : undefined)),
   }
 }
 
@@ -80,17 +80,17 @@ export default async function StatePage({ params }: PageProps) {
   const stateInfo = states.find((s) => s.state_code === code)
   const stateName = stateInfo?.state ?? code
 
-  /* Build city breakdown */
-  const cityMap: Record<string, { count: number; slug: string }> = {}
+  /* Build city breakdown, keyed by slug so "St. Louis" and "St Louis" are one
+     link, as they are one city page */
+  const cityMap: Record<string, { name: string; count: number }> = {}
   for (const shop of shops) {
     if (!shop.city) continue // a shop with no city can't anchor a city link/slug
-    if (!cityMap[shop.city]) {
-      cityMap[shop.city] = { count: 0, slug: toCitySlug(shop.city, code) }
-    }
-    cityMap[shop.city].count++
+    const slug = toCitySlug(shop.city, code)
+    cityMap[slug] ??= { name: expandCityName(shop.city), count: 0 }
+    cityMap[slug].count++
   }
   const cities = Object.entries(cityMap)
-    .map(([name, { count, slug }]) => ({ name, count, slug }))
+    .map(([slug, { name, count }]) => ({ name, count, slug }))
     // Strong city pages first, so crawlers reach them soonest.
     .sort(
       (a, b) =>
@@ -108,6 +108,11 @@ export default async function StatePage({ params }: PageProps) {
   /* Classification / tech tallies — render only once the data exists */
   const independentCount = shops.filter((s) => s.ownership_type === "independent").length
   const launchMonitorCount = shops.filter((s) => (s.launch_monitors?.length ?? 0) > 0).length
+
+  /* The comparison table links the state's core listings, the ones with enough
+     on record to compare. Too few of those, and it ranks every shop instead. */
+  const coreShops = shops.filter(isCoreListing)
+  const rankCore = coreShops.filter((s) => s.rating != null).length >= 3
 
   const otherStates = states.filter((s) => s.state_code !== code).slice(0, 10)
 
@@ -141,7 +146,7 @@ export default async function StatePage({ params }: PageProps) {
       <section className="bg-[var(--color-ivory)] pt-10">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
           <p className="text-lg text-[var(--color-charcoal-light)] leading-relaxed">
-            {stateIntro(stateName, shops, cityCount)}
+            {stateIntro(stateName, shops, cities.length)}
           </p>
           {/* Deep link into the flagship data report — routes authority to the
               page we pitch for citations, and gives readers national context. */}
@@ -159,13 +164,20 @@ export default async function StatePage({ params }: PageProps) {
       </section>
 
       {/* Ranked comparison table — the citable "top picks" answer block */}
-      <TopFittersTable shops={shops} place={stateName} year={DIRECTORY_YEAR} />
+      <TopFittersTable
+        shops={rankCore ? coreShops : shops}
+        detailedOnly={rankCore}
+        place={stateName}
+        year={DIRECTORY_YEAR}
+      />
 
       {/* Cities — number-led head, no eyebrow (PageHeader holds the page's one) */}
-      {cities.length > 1 && (
+      {cities.length > 0 && (
         <section className="bg-[var(--color-cream)] py-12">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <IndexHead value={cities.length}>cities in {stateName}.</IndexHead>
+            <IndexHead value={cities.length}>
+              {cities.length === 1 ? "city" : "cities"} in {stateName}.
+            </IndexHead>
             <div className="mt-6 flex flex-wrap gap-2">
               {cities.map((city) => (
                 <ChipLink
@@ -219,7 +231,7 @@ export default async function StatePage({ params }: PageProps) {
         </section>
       )}
 
-      <FaqSection items={stateFaqs(stateName, shops)} heading={`Club fitting in ${stateName} — FAQ`} />
+      <FaqSection items={placeFaqs(stateName, shops)} heading={`Club fitting in ${stateName} — FAQ`} />
 
       <RelatedGuides slugs={["golf-club-fitting-cost", "club-champion-vs-independent-fitter", "is-golf-club-fitting-worth-it"]} />
     </>
