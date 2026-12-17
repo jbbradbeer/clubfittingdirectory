@@ -17,9 +17,8 @@ import { rethrowQueryError } from "@/lib/utils"
 /**
  * Builds the URL list for both sitemaps:
  *   /sitemap.xml      coreOnly  — what Google should index (lib/index-policy.ts)
- *   /sitemap-all.xml  everything indexable, for Bing and other engines
- * Both are listed in robots.txt. Google can therefore read the second one too;
- * the non-core pages in it carry a Googlebot-only noindex.
+ *   /sitemap-all.xml  everything indexable — submitted to Bing by hand and
+ *                     deliberately NOT listed in robots.txt, where Google reads it
  *
  * Inclusion goes through the same *Indexing helpers the pages build their robots
  * tags from, so a listed URL is never a noindexed page.

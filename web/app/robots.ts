@@ -14,9 +14,7 @@ import { SITE_URL } from "@/lib/constants"
        unambiguous and survives any future tightening of `*`.
      - Disallow access to /api/ routes and /admin (not for crawling)
 
-   Both sitemaps are listed: sitemap.xml (what Google should index) and
-   sitemap-all.xml (every indexable page, for Bing and the rest). Google may
-   read the second one too; the pages it should skip carry a Googlebot noindex.
+   Sitemap line lets Google find all pages automatically.
 
    ⚠️  Update SITE_URL before launch if the domain changes.
    ───────────────────────────────────────────────────────── */
@@ -38,6 +36,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/api/", "/admin"],
       })),
     ],
-    sitemap: [`${SITE_URL}/sitemap.xml`, `${SITE_URL}/sitemap-all.xml`],
+    sitemap: `${SITE_URL}/sitemap.xml`,
   }
 }
