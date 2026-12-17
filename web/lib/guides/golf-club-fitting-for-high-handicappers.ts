@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const highHandicapperGolfClubFittingGuide: Guide = {
   slug: "golf-club-fitting-for-high-handicappers",
-  metaTitle: "Golf Club Fitting for High Handicappers: Is It Worth It? (2026)",
+  metaTitle: "Golf Club Fitting for High Handicappers: Worth It? (2026)",
   metaDescription:
     "Is golf club fitting worth it for high handicappers? Two specs — length and lie angle — matter even with an imperfect swing. Here is the honest answer for golfers who shoot 90–110.",
   targetKeyword: "golf club fitting for high handicappers",

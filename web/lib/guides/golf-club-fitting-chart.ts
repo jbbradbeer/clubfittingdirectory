@@ -158,7 +158,11 @@ export const golfClubFittingChartGuide: Guide = {
       text: [
         "Want the bigger picture behind these numbers? Read our ",
         { text: "complete guide to golf club fitting", href: "/guides/golf-club-fitting" },
-        " for what each spec does and what to expect at a fitting.",
+        " for what each spec does and what to expect at a fitting. To test your numbers in person, compare ",
+        { text: "club fitters", href: "/category/club-fitters" },
+        " or check ",
+        { text: "what a fitting costs", href: "/guides/golf-club-fitting-cost" },
+        " first.",
       ],
     },
     {

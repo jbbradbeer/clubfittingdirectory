@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const titleistFittingGuide: Guide = {
   slug: "titleist-fitting",
-  metaTitle: "Titleist Fitting: What Happens and Where to Get Fitted (2026)",
+  metaTitle: "Titleist Fitting: What Happens and Where to Go (2026)",
   metaDescription:
     "What a Titleist fitting covers, why ball fitting comes first, how the authorized fitter network compares to True Spec and independents, and where to book a Titleist fitting near you.",
   targetKeyword: "titleist fitting",

@@ -13,37 +13,36 @@ import { formatFittingPrice } from "@/lib/fitter-classification"
    ───────────────────────────────────────────────────────── */
 
 /**
- * Maps shop_type to the most specific schema.org @type.
- * Falls back to "LocalBusiness" if no match.
+ * Every listing is a LocalBusiness and a SportsActivityLocation, plus the more
+ * specific schema.org type for its shop_type where one exists.
  */
-function schemaType(shopType: string | null): string {
+function schemaTypes(shopType: string | null): string[] {
+  const base = ["LocalBusiness", "SportsActivityLocation"]
   switch (shopType) {
-    case "Golf Course / Pro Shop": return "SportsClub"
-    case "Clubfitter":             return "LocalBusiness"
-    case "Retailer":               return "SportingGoodsStore"
-    case "Simulator":              return "EntertainmentBusiness"
-    case "Instruction":            return "EducationalOrganization"
-    case "Driving Range":          return "SportsActivityLocation"
-    default:                       return "LocalBusiness"
+    case "Golf Course / Pro Shop": return [...base, "SportsClub"]
+    case "Retailer":               return [...base, "SportingGoodsStore"]
+    case "Simulator":              return [...base, "EntertainmentBusiness"]
+    case "Instruction":            return [...base, "EducationalOrganization"]
+    default:                       return base
   }
 }
 
 /**
- * Convert Outscraper working_hours JSON to schema.org openingHours strings.
+ * Convert Outscraper working_hours JSON to schema.org OpeningHoursSpecification.
  * A day's value is usually a string ("9 AM–5 PM") but can also be an array of
  * strings for split hours (["9 AM–1 PM", "2 PM–6 PM"]) — or, in bad data,
  * something else entirely. We coerce defensively so a single odd shop can
  * never crash the page.
- * Output: ["Mo 09:00-17:00", "Tu 09:00-17:00", ...]
+ * Closed and unknown days are left out.
  */
 function parseOpeningHours(
   hours: Record<string, string | string[]> | null,
-): string[] {
+): Record<string, string>[] {
   if (!hours) return []
 
   const dayMap: Record<string, string> = {
-    monday: "Mo", tuesday: "Tu", wednesday: "We", thursday: "Th",
-    friday: "Fr", saturday: "Sa", sunday: "Su",
+    monday: "Monday", tuesday: "Tuesday", wednesday: "Wednesday", thursday: "Thursday",
+    friday: "Friday", saturday: "Saturday", sunday: "Sunday",
   }
 
   const toTime = (raw: string): string | null => {
@@ -57,11 +56,11 @@ function parseOpeningHours(
     return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
   }
 
-  const results: string[] = []
+  const results: Record<string, string>[] = []
 
   for (const [day, rawValue] of Object.entries(hours)) {
-    const abbr = dayMap[day.toLowerCase().trim()]
-    if (!abbr) continue
+    const dayOfWeek = dayMap[day.toLowerCase().trim()]
+    if (!dayOfWeek) continue
 
     // A day can hold one range (string) or several (array). Ignore anything else.
     const ranges = Array.isArray(rawValue) ? rawValue : [rawValue]
@@ -73,9 +72,9 @@ function parseOpeningHours(
       const parts = range.split(/[–\-]/).map((s) => s.trim())
       if (parts.length !== 2) continue
 
-      const open  = toTime(parts[0])
-      const close = toTime(parts[1])
-      if (open && close) results.push(`${abbr} ${open}-${close}`)
+      const opens  = toTime(parts[0])
+      const closes = toTime(parts[1])
+      if (opens && closes) results.push({ "@type": "OpeningHoursSpecification", dayOfWeek, opens, closes })
     }
   }
 
@@ -86,7 +85,7 @@ function parseOpeningHours(
 export function buildLocalBusinessSchema(shop: Shop): Record<string, unknown> {
   const schema: Record<string, unknown> = {
     "@context": "https://schema.org",
-    "@type":    schemaType(shop.shop_type),
+    "@type":    schemaTypes(shop.shop_type),
     name:       shop.name,
     url:        `${SITE_URL}/listing/${shop.slug}`,
   }
@@ -108,7 +107,7 @@ export function buildLocalBusinessSchema(shop: Shop): Record<string, unknown> {
   }
 
   // Geo coordinates
-  if (shop.latitude && shop.longitude) {
+  if (shop.latitude != null && shop.longitude != null) {
     schema.geo = {
       "@type":    "GeoCoordinates",
       latitude:   shop.latitude,
@@ -134,7 +133,7 @@ export function buildLocalBusinessSchema(shop: Shop): Record<string, unknown> {
 
   // Opening hours
   const openingHours = hasReliableHours(shop.working_hours) ? parseOpeningHours(shop.working_hours) : []
-  if (openingHours.length > 0) schema.openingHours = openingHours
+  if (openingHours.length > 0) schema.openingHoursSpecification = openingHours
 
   // ── Differentiating attributes (migration 017) — every property below maps
   //    1:1 to a stored, provenance-governed field and is omitted when empty. ──

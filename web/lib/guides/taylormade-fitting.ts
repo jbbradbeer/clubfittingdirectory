@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const taylorMadeFittingGuide: Guide = {
   slug: "taylormade-fitting",
-  metaTitle: "TaylorMade Fitting: What Happens and Where to Get Fitted (2026)",
+  metaTitle: "TaylorMade Fitting: What Happens and Where to Go (2026)",
   metaDescription:
     "What a TaylorMade club fitting actually covers, how the SelectFit iron system works, where to get fitted — and whether a TM-branded fitting beats an independent studio.",
   targetKeyword: "taylormade fitting",

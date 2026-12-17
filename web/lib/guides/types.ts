@@ -35,7 +35,8 @@ export interface Guide {
   pillar?: boolean
 
   /* ── SEO metadata ── */
-  /** <title> tag — keep ≤ ~60 chars, lead with the target keyword */
+  /** Complete <title> tag, no suffix is added. 60 chars max (guides.test.ts),
+      lead with the target keyword */
   metaTitle: string
   /** Meta description — ~150–160 chars */
   metaDescription: string

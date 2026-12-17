@@ -107,7 +107,17 @@ export const stateOfClubFitting2026: Guide = {
     { type: "heading", level: 2, text: "The access paradox: big golf states, thin fitting access" },
     {
       type: "paragraph",
-      text: "Adjust for population and the map flips. California, Texas, Florida, and New York together hold roughly a third of the U.S. population — but only 16% of its listed golf shops. California ranks dead last in the country at 1.3 shops per million residents. Meanwhile, northern New England quietly leads the nation.",
+      text: [
+        "Adjust for population and the map flips. ",
+        { text: "California", href: "/state/ca" },
+        ", ",
+        { text: "Texas", href: "/state/tx" },
+        ", ",
+        { text: "Florida", href: "/state/fl" },
+        ", and ",
+        { text: "New York", href: "/state/ny" },
+        " together hold roughly a third of the U.S. population — but only 16% of its listed golf shops. California ranks dead last in the country at 1.3 shops per million residents. Meanwhile, northern New England leads the nation.",
+      ],
     },
     {
       type: "table",
@@ -142,7 +152,13 @@ export const stateOfClubFitting2026: Guide = {
     { type: "heading", level: 2, text: "The best-rated fitting states" },
     {
       type: "paragraph",
-      text: "Across 1,255 shops with a public rating, the average is 4.46 out of 5 — independent golf shops are, on the whole, beloved by their customers. Among states with at least 15 listed shops, Indiana and South Carolina lead the country.",
+      text: [
+        "Across 1,255 shops with a public rating, the average is 4.46 out of 5 — independent golf shops are, on the whole, beloved by their customers. Among states with at least 15 listed shops, ",
+        { text: "Indiana", href: "/state/in" },
+        " and ",
+        { text: "South Carolina", href: "/state/sc" },
+        " lead the country.",
+      ],
     },
     {
       type: "table",
@@ -168,7 +184,9 @@ export const stateOfClubFitting2026: Guide = {
       text: [
         "In July 2026 we crawled the websites of every shop in the directory and recorded published fitting prices wherever a shop lists them — 91 shops across 37 states so far. The result is the first public sample of what ",
         { text: "independent", href: "/directory?ownership=independent" },
-        " fitters (as opposed to national chains) actually charge: the median entry-level fitting is $120, and just over a third of shops with published prices offer a fitting for under $100.",
+        " fitters (as opposed to national chains) actually charge: the median entry-level fitting is $120, and just over a third of shops with published prices offer a fitting for under $100. Our ",
+        { text: "fitting cost guide", href: "/guides/golf-club-fitting-cost" },
+        " breaks prices down by fitting type.",
       ],
     },
     {

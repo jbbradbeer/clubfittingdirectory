@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { listingSetChanged, mapNeedsRefresh, pathsForShop } from "./revalidate-paths"
+import { listingSetChanged, listingSetDataChanged, mapNeedsRefresh, pathsForShop } from "./revalidate-paths"
 
 const shop = {
   slug: "pete-s-golf-austin",
@@ -55,5 +55,41 @@ describe("listingSetChanged", () => {
   })
   it("hiding a listing also refreshes the map", () => {
     expect(mapNeedsRefresh("UPDATE", { ...row, status: "inactive" }, row)).toBe(true)
+  })
+})
+
+describe("listingSetDataChanged", () => {
+  const core = {
+    slug: "a", status: "active", name: "A", city: "Austin", state_code: "TX",
+    offers_fitting: true, street: "1 Main St", website: "https://a.com", phone: null,
+    services_array: ["Club Fitting", "Club Repair", "Golf Lessons"],
+    fitting_price_min: 100, brands_fitted: ["PING"], launch_monitors: [], credentials: null, claimed_at: null,
+    latitude: 30.2, longitude: -97.7,
+  }
+  it("is true whenever the listing set itself changes", () => {
+    expect(listingSetDataChanged("INSERT", core, null)).toBe(true)
+    expect(listingSetDataChanged("DELETE", null, core)).toBe(true)
+    expect(listingSetDataChanged("UPDATE", { ...core, status: "inactive" }, core)).toBe(true)
+  })
+  it.each([
+    ["price removed (drops out of core)", { fitting_price_min: null }],
+    ["claimed", { claimed_at: "2026-12-16" }],
+    ["street removed", { street: null }],
+    ["a brand added", { brands_fitted: ["PING", "Titleist"] }],
+    ["moved city", { city: "Dallas" }],
+    ["geocoded", { latitude: 31 }],
+  ])("is true when %s", (_, change) => {
+    expect(listingSetDataChanged("UPDATE", { ...core, ...change }, core)).toBe(true)
+  })
+  it("is false for edits the core rule never reads, including equal arrays", () => {
+    const edited = { ...core, name: "B", rating: 4.9, brands_fitted: ["PING"] }
+    expect(listingSetDataChanged("UPDATE", edited, core)).toBe(false)
+  })
+  it("treats a missing column and null as the same value", () => {
+    const withoutCredentials = { ...core, credentials: undefined }
+    expect(listingSetDataChanged("UPDATE", withoutCredentials, core)).toBe(false)
+  })
+  it("assumes a change when the old row is missing", () => {
+    expect(listingSetDataChanged("UPDATE", core, null)).toBe(true)
   })
 })

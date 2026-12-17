@@ -2,7 +2,7 @@ import { buildSitemap } from "@/lib/sitemap"
 
 /* /sitemap-all.xml — every indexable page, for Bing (see lib/sitemap.ts). */
 export const dynamic = "force-static"
-export const revalidate = 86400
+export const revalidate = 3600
 
 const escapeXml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")

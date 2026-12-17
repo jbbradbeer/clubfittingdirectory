@@ -2,14 +2,15 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import {
-  MapPin, Phone, Globe, ExternalLink, Clock, CheckCircle, Wrench, Navigation,
+  MapPin, Phone, Globe, ExternalLink, Navigation,
 } from "lucide-react"
-import { getShopBySlug, getNearbyShops, getNearbyShopsByDistance, getAllShopSlugs, toCitySlug } from "@/lib/supabase/queries/shops"
+import { getShopBySlug, getShopsForCityPage, getNearbyShopsByDistance, getAllShopSlugs, toCitySlug } from "@/lib/supabase/queries/shops"
 import { getListingVerification } from "@/lib/supabase/queries/provenance"
 import { buildLocalBusinessSchema, buildBreadcrumbSchema } from "@/lib/structured-data"
 import { JsonLd } from "@/components/seo/JsonLd"
 import { Breadcrumb } from "@/components/ui/Breadcrumb"
 import { ListingMap } from "@/components/directory/ListingMap"
+import { ShopFacts } from "@/components/shop-profile/ShopFacts"
 import { ShopHours } from "@/components/shop-profile/ShopHours"
 import { Badge } from "@/components/ui/Badge"
 import { RatingStars } from "@/components/ui/RatingStars"
@@ -23,11 +24,13 @@ import { Reveal } from "@/lib/useReveal"
 import { dbTypeToShopType } from "@/lib/shop-types"
 import { getCover } from "@/lib/cover"
 import { isFeaturedPaid, isTopRated, isVerified } from "@/lib/badges"
-import { ownershipLabel, formatFittingPrice } from "@/lib/fitter-classification"
-import { listingQuickFacts, listingFaqs, expandCityName } from "@/lib/seo-content"
+import { ownershipLabel } from "@/lib/fitter-classification"
+import { getGuideBySlug } from "@/lib/guides"
+import { listingSummary, listingFaqs, listingGuideSlugs, expandCityName } from "@/lib/seo-content"
 import { FaqSection } from "@/components/seo/FaqSection"
 import { SITE_URL } from "@/lib/constants"
-import { isCoreListing, robotsFor } from "@/lib/index-policy"
+import { pickNearby } from "@/lib/core-places"
+import { isCoreListing, listingIndexing, robotsForIndexing } from "@/lib/index-policy"
 import { hasReliableHours } from "@/lib/hours"
 import { acceptsFittingRequests } from "@/lib/fitting-signal"
 import { logQueryError, rethrowQueryError } from "@/lib/utils"
@@ -79,7 +82,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title,
     description,
     alternates: { canonical: `${SITE_URL}/listing/${slug}` },
-    ...robotsFor(isCoreListing(shop)),
+    ...robotsForIndexing(listingIndexing(isCoreListing(shop))),
     openGraph: {
       title,
       description,
@@ -94,23 +97,31 @@ export default async function ListingPage({ params }: PageProps) {
   const shop = await getShopBySlug(slug).catch(rethrowQueryError("listing getShopBySlug"))
   if (!shop) notFound()
 
-  // "Nearby" means by distance when the shop has coordinates (El Paso must not
-  // suggest Houston, 750 miles away); same-state is only the fallback for the
-  // ~300 shops still awaiting geocoding.
   // Guard against rows with a null city/state_code so a single bad row can't
   // crash the whole page (mirrors the defensive handling in structured-data.ts).
   const citySlug = shop.city && shop.state_code ? toCitySlug(shop.city, shop.state_code) : ""
-  const nearbyByDistance: Shop[] =
+
+  // Nearby fitters link only to core listings (lib/index-policy.ts): the pages
+  // with real substance, and the only ones Google may index. By distance when
+  // the shop has coordinates (El Paso must not suggest Houston, 750 miles away);
+  // otherwise, or when nothing is in range, others in the same city.
+  const nearbyByDistance =
     shop.latitude != null && shop.longitude != null
-      ? await getNearbyShopsByDistance(shop.latitude, shop.longitude, citySlug, 3, 60, {
-          excludeSlug: shop.slug,
-        }).catch((e) => logQueryError("listing getNearbyShopsByDistance", e, []))
+      ? pickNearby(
+          await getNearbyShopsByDistance(shop.latitude, shop.longitude, citySlug, 6, 60, {
+            excludeSlug: shop.slug,
+            coreOnly: true,
+          }).catch((e) => logQueryError("listing getNearbyShopsByDistance", e, [])),
+        )
       : []
+  const nearbyMiles = Math.max(1, Math.ceil(nearbyByDistance.at(-1)?.distanceMi ?? 0))
   const nearby: Shop[] =
-    nearbyByDistance.length > 0
+    nearbyByDistance.length > 0 || !citySlug
       ? nearbyByDistance
-      : await getNearbyShops(shop.state_code, shop.slug, 3).catch((e) => logQueryError("listing getNearbyShops", e, []))
-  const nearbyIsByDistance = nearbyByDistance.length > 0
+      : ((await getShopsForCityPage(citySlug).catch((e) => logQueryError("listing getShopsForCityPage", e, null)))?.shops ?? [])
+          .filter((s) => s.slug !== shop.slug && isCoreListing(s))
+          .slice(0, 6)
+  const guides = listingGuideSlugs(shop).flatMap((slug) => getGuideBySlug(slug) ?? [])
   // Provenance/confidence level for the "Owner-verified / Unverified" badge.
   const verification = await getListingVerification(shop.id)
 
@@ -242,12 +253,33 @@ export default async function ListingPage({ params }: PageProps) {
           <div className="flex flex-col lg:flex-row gap-8">
             {/* Left: main content */}
             <div className="flex-1 min-w-0 space-y-10">
-              {/* Quick facts — a plain, self-contained summary sentence that
-                  answer engines (Google snippets, ChatGPT, Perplexity) can
-                  quote verbatim. Built from the same data shown below. */}
+              {/* Summary — plain, self-contained prose an answer engine can quote
+                  verbatim, built only from the data shown below. */}
               <p className="text-lg text-[var(--color-charcoal-light)] leading-relaxed">
-                {listingQuickFacts(shop)}
+                {listingSummary(shop)}
               </p>
+
+              <ShopFacts shop={shop} ownerAttributes={verification.ownerAttributes} />
+
+              {/* Hours — partial hours are hidden, see lib/hours.ts */}
+              {shop.working_hours && Object.keys(shop.working_hours).length > 0 && (
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[var(--color-charcoal)] mb-4">
+                    Hours
+                  </h2>
+                  <div className="bg-white border border-[var(--color-border)] rounded-2xl shadow-card p-6">
+                    {hasReliableHours(shop.working_hours) ? (
+                      <div className="max-w-sm">
+                        <ShopHours workingHours={shop.working_hours} />
+                      </div>
+                    ) : (
+                      <p className="text-sm text-[var(--color-charcoal-light)]">
+                        Contact the shop for current hours.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Services */}
               {shop.services_array && shop.services_array.length > 0 && (
@@ -259,127 +291,6 @@ export default async function ListingPage({ params }: PageProps) {
                     {shop.services_array.map((service) => (
                       <Badge key={service}>{service}</Badge>
                     ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Club Fitting Details — render on ANY fitting signal. ~100
-                  shops have crawled launch monitor / price facts while
-                  offers_fitting is still false; gating on the flag alone hid
-                  their data entirely. Every row reads straight from a stored
-                  field and is omitted when empty — never padded. */}
-              {(shop.offers_fitting ||
-                (shop.launch_monitors?.length ?? 0) > 0 ||
-                (shop.brands_fitted?.length ?? 0) > 0 ||
-                (shop.credentials?.length ?? 0) > 0 ||
-                shop.fitting_price_min != null ||
-                shop.fitting_price_max != null ||
-                shop.bay_count != null ||
-                shop.mobile_fitting ||
-                shop.in_house_build) && (
-                <div>
-                  <h2 className="font-display text-xl font-semibold text-[var(--color-charcoal)] mb-4">
-                    Club Fitting Details
-                  </h2>
-                  <div className="bg-white border border-[var(--color-border)] rounded-2xl shadow-card p-6 space-y-3">
-                    {shop.offers_fitting && (
-                      <div className="flex items-center gap-2">
-                        <Wrench size={16} className="text-[var(--color-gold)]" />
-                        <span className="text-sm font-medium">Club Fitting Available</span>
-                      </div>
-                    )}
-                    {shop.fitting_environment && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">
-                          Fitting Environment: <strong>{shop.fitting_environment}</strong>
-                        </span>
-                      </div>
-                    )}
-                    {shop.public_fitting && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">Public Fitting Available</span>
-                      </div>
-                    )}
-                    {shop.launch_monitors && shop.launch_monitors.length > 0 && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">
-                          Launch Monitors: <strong>{shop.launch_monitors.join(" · ")}</strong>
-                        </span>
-                      </div>
-                    )}
-                    {shop.brands_fitted && shop.brands_fitted.length > 0 && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">
-                          Brands Fitted: <strong>{shop.brands_fitted.join(" · ")}</strong>
-                        </span>
-                      </div>
-                    )}
-                    {shop.credentials && shop.credentials.length > 0 && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">
-                          Credentials: <strong>{shop.credentials.join(" · ")}</strong>
-                        </span>
-                      </div>
-                    )}
-                    {shop.bay_count != null && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">
-                          Fitting Bays: <strong>{shop.bay_count}</strong>
-                        </span>
-                      </div>
-                    )}
-                    {shop.mobile_fitting && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">Mobile Fitting Available</span>
-                      </div>
-                    )}
-                    {shop.in_house_build && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">In-House Club Building</span>
-                      </div>
-                    )}
-                    {shop.year_established != null && (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">
-                          Established: <strong>{shop.year_established}</strong>
-                        </span>
-                      </div>
-                    )}
-                    {formatFittingPrice(shop.fitting_price_min, shop.fitting_price_max) ? (
-                      <div className="flex items-center gap-2">
-                        <CheckCircle size={16} className="text-[var(--color-forest)]" />
-                        <span className="text-sm">
-                          Fitting Price:{" "}
-                          <strong>{formatFittingPrice(shop.fitting_price_min, shop.fitting_price_max)}</strong>
-                          <span className="text-[var(--color-charcoal-light)]"> (reported from shop website)</span>
-                        </span>
-                      </div>
-                    ) : (
-                      /* Missing price = claim driver: owners add pricing via the
-                         claim funnel. Hidden once the shop is claimed. */
-                      !shop.claimed_at && (
-                        <p className="pt-1 text-sm border-t border-[var(--color-line)]">
-                          <Link
-                            href={`/claim/${shop.slug}`}
-                            className="text-[var(--color-charcoal-light)] hover:text-[var(--color-forest)] transition-colors"
-                          >
-                            Own this shop?{" "}
-                            <span className="font-semibold text-[var(--color-forest)]">
-                              Add your fitting prices →
-                            </span>
-                          </Link>
-                        </p>
-                      )
-                    )}
                   </div>
                 </div>
               )}
@@ -531,23 +442,6 @@ export default async function ListingPage({ params }: PageProps) {
                 </p>
               )}
 
-              {/* Hours card — partial hours are hidden, see lib/hours.ts */}
-              {shop.working_hours && Object.keys(shop.working_hours).length > 0 && (
-                <div className="bg-white border border-[var(--color-border)] rounded-2xl shadow-card p-6">
-                  <h3 className="font-display text-lg font-bold text-[var(--color-charcoal)] mb-4 flex items-center gap-2">
-                    <Clock size={20} className="text-[var(--color-gold)]" />
-                    Hours
-                  </h3>
-                  {hasReliableHours(shop.working_hours) ? (
-                    <ShopHours workingHours={shop.working_hours} />
-                  ) : (
-                    <p className="text-sm text-[var(--color-charcoal-light)]">
-                      Contact the shop for current hours.
-                    </p>
-                  )}
-                </div>
-              )}
-
               {/* Mobile contact buttons */}
               <div className="lg:hidden flex flex-col gap-3">
                 {shop.phone && (
@@ -589,29 +483,53 @@ export default async function ListingPage({ params }: PageProps) {
         </section>
       )}
 
-      {/* Nearby Fitters */}
-      {nearby.length > 0 && (
-        <section className="bg-white py-12">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <SectionHeader title={nearbyIsByDistance ? `Fitters Near ${expandCityName(shop.city ?? "")}` : `More Fitters in ${shop.state}`} />
-            <ListingGrid shops={nearby} reveal />
-            {/* Descriptive-anchor link up to the parent city page — the
-                breadcrumb alone doesn't tell Google the city page is the
-                canonical "fitters in {city}" result, and GSC shows listings
-                outranking their own city page for those queries. */}
-            {citySlug && shop.city && (
-              <p className="mt-8 text-center text-sm text-[var(--color-charcoal-light)]">
-                <Link
-                  href={`/city/${citySlug}`}
-                  className="font-semibold text-[var(--color-forest)] hover:underline"
-                >
+      {/* Nearby core fitters, then the parent city and state pages and two
+          guides. The links stay even when no fitter is close enough to show. */}
+      <section className="bg-white py-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {nearby.length > 0 && (
+            <>
+              <SectionHeader
+                title={`Fitters near ${shop.name}`}
+                subtitle={
+                  nearbyByDistance.length > 0
+                    ? `${nearby.length === 1 ? "This shop is" : `These ${nearby.length} shops are`} within ${nearbyMiles} ${nearbyMiles === 1 ? "mile" : "miles"}.`
+                    : `Also in ${expandCityName(shop.city)}.`
+                }
+              />
+              <ListingGrid shops={nearby} reveal />
+            </>
+          )}
+          {/* Descriptive anchors up to the parent pages — the breadcrumb alone
+              doesn't tell Google the city page is the "fitters in {city}"
+              result, and GSC shows listings outranking their own city page. */}
+          <ul
+            className={`${nearby.length > 0 ? "mt-8" : ""} flex flex-col items-center gap-2 text-center text-sm font-semibold text-[var(--color-forest)]`}
+          >
+            {citySlug && (
+              <li>
+                <Link href={`/city/${citySlug}`} className="hover:underline">
                   See all golf club fitters in {expandCityName(shop.city)}, {shop.state_code} &rarr;
                 </Link>
-              </p>
+              </li>
             )}
-          </div>
-        </section>
-      )}
+            {shop.state_code && (
+              <li>
+                <Link href={`/state/${shop.state_code.toLowerCase()}`} className="hover:underline">
+                  See all golf club fitters in {shop.state} &rarr;
+                </Link>
+              </li>
+            )}
+            {guides.map((guide) => (
+              <li key={guide.slug}>
+                <Link href={`/guides/${guide.slug}`} className="hover:underline">
+                  Guide: {guide.h1} &rarr;
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
     </>
   )
 }

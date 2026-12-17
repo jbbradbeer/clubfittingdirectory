@@ -9,6 +9,7 @@ import { LedgerList } from "@/components/directory/LedgerList"
 import { Button } from "@/components/ui/Button"
 import { ChipLink } from "@/components/ui/ChipLink"
 import { SITE_URL } from "@/lib/constants"
+import { categoryIndexing } from "@/lib/index-policy"
 import { rethrowQueryError } from "@/lib/utils"
 import { buildItemListSchema, buildCategoryBreadcrumbSchema } from "@/lib/structured-data"
 import { JsonLd } from "@/components/seo/JsonLd"
@@ -63,7 +64,8 @@ export default async function CategoryPage({ params }: PageProps) {
   if (!shopType) notFound()
 
   const result = await getShopsForCategoryPage(shopType.dbType).catch(rethrowQueryError("category getShopsForCategoryPage"))
-  if (!result || result.shops.length === 0) notFound()
+  // Same gate as the sitemap: no shops means no page.
+  if (!result || !categoryIndexing(result.shops.length).all) notFound()
 
   const { shops, stateBreakdown } = result
   const label = shopType.label

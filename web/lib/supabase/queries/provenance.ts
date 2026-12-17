@@ -16,9 +16,11 @@ export interface ListingVerification {
   level: VerificationLevel
   verifiedCount: number
   totalCount: number
+  /** Attributes whose published value came from the shop's owner (not an admin). */
+  ownerAttributes: string[]
 }
 
-const UNVERIFIED: ListingVerification = { level: "unverified", verifiedCount: 0, totalCount: 0 }
+const UNVERIFIED: ListingVerification = { level: "unverified", verifiedCount: 0, totalCount: 0, ownerAttributes: [] }
 
 export const getListingVerification = cache(
   async (listingId: string): Promise<ListingVerification> => {
@@ -26,7 +28,7 @@ export const getListingVerification = cache(
       const supabase = createStaticClient()
       const { data, error } = await supabase
         .from("listing_current_facts")
-        .select("verified_by")
+        .select("attribute, source, verified_by")
         .eq("listing_id", listingId)
       if (error) throw error
 
@@ -39,7 +41,11 @@ export const getListingVerification = cache(
             ? "owner_verified"
             : "partially_verified"
 
-      return { level, verifiedCount: verified, totalCount: total }
+      const ownerAttributes = (data ?? [])
+        .filter((r) => r.verified_by === "human" && r.source === "owner")
+        .map((r) => r.attribute as string)
+
+      return { level, verifiedCount: verified, totalCount: total, ownerAttributes }
     } catch (e) {
       return logQueryError("getListingVerification", e, UNVERIFIED)
     }

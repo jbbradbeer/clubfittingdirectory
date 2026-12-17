@@ -7,6 +7,7 @@ import {
   getCityLinksForState,
   getNearbyShopsByDistance,
   getCoreCounts,
+  getCorePlaces,
 } from "@/lib/supabase/queries/shops"
 import { ChipLink } from "@/components/ui/ChipLink"
 import { PageHeader } from "@/components/layout/PageHeader"
@@ -15,12 +16,13 @@ import { ListingGrid } from "@/components/directory/ListingGrid"
 import { LedgerList } from "@/components/directory/LedgerList"
 import { Button } from "@/components/ui/Button"
 import { SITE_URL } from "@/lib/constants"
-import { isCoreCity, robotsFor } from "@/lib/index-policy"
+import { nearestCoreCities } from "@/lib/core-places"
+import { cityIndexing, isCityIndexable, robotsForIndexing } from "@/lib/index-policy"
 import { buildCityBreadcrumbSchema, buildItemListSchema } from "@/lib/structured-data"
 import { JsonLd } from "@/components/seo/JsonLd"
 import { FaqSection } from "@/components/seo/FaqSection"
 import { RelatedGuides } from "@/components/seo/RelatedGuides"
-import { cityIntro, cityFaqs, expandCityName, DIRECTORY_YEAR } from "@/lib/seo-content"
+import { cityIntro, placeFaqs, expandCityName, DIRECTORY_YEAR } from "@/lib/seo-content"
 import { TopFittersTable } from "@/components/seo/TopFittersTable"
 import { logQueryError, rethrowQueryError } from "@/lib/utils"
 import { shopTypeCountPhrase } from "@/lib/shop-types"
@@ -75,7 +77,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const core = await getCoreCounts(result.stateCode).catch((e) =>
     logQueryError("city generateMetadata getCoreCounts", e, undefined),
   )
-  const googleCore = core ? isCoreCity(core.cities.get(citySlug) ?? 0) : true
+  const coreShops = core ? (core.cities.get(citySlug) ?? 0) : undefined
   // "Top …" framing only when there's a real field to rank; a one-shop town
   // gets an honest year-stamped title instead.
   const title =
@@ -89,11 +91,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     // A lone-shop city page is thin and dilutes site quality in Google's eyes,
     // so we keep it noindexed — UNLESS the nearby-fitters module makes it a
     // genuine comparison page (≥3 total fitters shown). Multi-shop cities stay
-    // indexable as before. `follow` always keeps link equity flowing, and the
+    // indexable as before. Same helpers as the sitemap (lib/index-policy.ts). `follow` always keeps link equity flowing, and the
     // single shop still ranks via its own listing page regardless.
-    ...(shops.length >= 2 || totalFitters >= 3
-      ? robotsFor(googleCore)
-      : { robots: { index: false, follow: true } }),
+    ...robotsForIndexing(cityIndexing(isCityIndexable(shops.length, totalFitters), coreShops)),
   }
 }
 
@@ -111,7 +111,19 @@ export default async function CityPage({ params }: PageProps) {
   // lets a one-shop page shed its noindex; see generateMetadata above).
   const nearby = await nearbyForCity(citySlug, shops)
 
-  const siblingCities = (
+  // Sideways links go to the closest core cities, the ones Google may index.
+  // Where the state has none, fall back to its other cities by shop count so the
+  // page is never a dead end.
+  const { cities: coreCities } = await getCorePlaces(stateCode).catch((e) =>
+    logQueryError("city getCorePlaces", e, { cities: [], states: [] }),
+  )
+  const located = shops.find((s) => s.latitude != null && s.longitude != null)
+  const nearestCore = nearestCoreCities(coreCities, {
+    slug: citySlug,
+    lat: located?.latitude ?? null,
+    lng: located?.longitude ?? null,
+  })
+  const siblingCities: { slug: string; name: string }[] = nearestCore.length > 0 ? nearestCore : (
     await getCityLinksForState(stateCode).catch((e) =>
       logQueryError("city getCityLinksForState", e, []),
     )
@@ -229,7 +241,7 @@ export default async function CityPage({ params }: PageProps) {
           {siblingCities.length > 0 && (
             <>
               <h2 className="font-display text-2xl font-bold text-[var(--color-charcoal)]">
-                More cities in {state}
+                {nearestCore.length > 0 ? `Club fitting in other ${state} cities` : `More cities in ${state}`}
               </h2>
               <div className="mt-5 flex flex-wrap gap-2">
                 {siblingCities.slice(0, 16).map((c) => (
@@ -237,7 +249,6 @@ export default async function CityPage({ params }: PageProps) {
                     key={c.slug}
                     href={`/city/${c.slug}`}
                     label={expandCityName(c.name)}
-                    count={c.count}
                     size="sm"
                   />
                 ))}
@@ -252,7 +263,7 @@ export default async function CityPage({ params }: PageProps) {
         </div>
       </section>
 
-      <FaqSection items={cityFaqs(city, state, shops)} heading={`Club fitting in ${city} — FAQ`} />
+      <FaqSection items={placeFaqs(city, shops)} heading={`Club fitting in ${city} — FAQ`} />
 
       <RelatedGuides slugs={["golf-club-fitting-cost", "how-to-choose-a-club-fitter", "what-to-expect-at-a-golf-club-fitting"]} />
     </>

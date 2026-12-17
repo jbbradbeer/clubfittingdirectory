@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const callawayFittingGuide: Guide = {
   slug: "callaway-fitting",
-  metaTitle: "Callaway Club Fitting: What Happens and Where to Get Fitted (2026)",
+  metaTitle: "Callaway Club Fitting: What Happens and Where to Go (2026)",
   metaDescription:
     "What a Callaway fitting covers, how Performance Centers differ from GOLFTEC and retail, whether the free Distance Fitting is worth it, and where to find an authorized Callaway fitter near you.",
   targetKeyword: "callaway club fitting",

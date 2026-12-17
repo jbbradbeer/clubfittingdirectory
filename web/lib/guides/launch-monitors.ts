@@ -155,7 +155,13 @@ export const launchMonitorsGuide: Guide = {
     },
     {
       type: "paragraph",
-      text: "Many shops in the directory publish which launch monitor systems they run — you'll find the brands listed on a shop's profile where the shop has made them public, so you can check the technology before you book.",
+      text: [
+        "Many ",
+        { text: "club fitters", href: "/category/club-fitters" },
+        " and ",
+        { text: "simulator studios", href: "/category/golf-simulators" },
+        " in the directory publish which launch monitor systems they run — you'll find the brands listed on a shop's profile where the shop has made them public, so you can check the technology before you book.",
+      ],
     },
 
     {

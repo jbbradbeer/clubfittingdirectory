@@ -7,7 +7,7 @@ import type { Guide } from "@/lib/guides/types"
    tone scrupulously fair — facts and trade-offs, not chain-bashing. */
 export const clubChampionVsIndependentGuide: Guide = {
   slug: "club-champion-vs-independent-fitter",
-  metaTitle: "Club Champion vs. an Independent Fitter: Prices Compared (2026)",
+  metaTitle: "Club Champion vs. Independent Fitter: Prices Compared (2026)",
   metaDescription:
     "Real numbers: Club Champion, True Spec, GolfTEC, and PGA Tour Superstore fitting menus vs published prices at 234 independent shops (median $99). Tech, cost, and upsell pressure compared.",
   targetKeyword: "club champion vs independent fitter",

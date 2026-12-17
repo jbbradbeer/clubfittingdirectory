@@ -1,5 +1,6 @@
 import type { FaqItem } from "@/components/seo/FaqSection"
 import type { Shop } from "@/types/shop"
+import { isVerified } from "@/lib/badges"
 import { ownershipLabel, formatFittingPrice } from "@/lib/fitter-classification"
 
 /**
@@ -31,23 +32,31 @@ export function expandCityName(city: string): string {
   return city.replace(/^Mt\.? /, "Mount ")
 }
 
-function monitorBrandCounts(shops: CollectionShop[]): [string, number][] {
-  const counts: Record<string, number> = {}
+/** How many shops list each value, most common first. Spellings that differ only
+    in case ("PING" / "Ping") count as one. */
+function tally(shops: CollectionShop[], key: "launch_monitors" | "brands_fitted"): [string, number][] {
+  const counts = new Map<string, [string, number]>()
   for (const s of shops) {
-    for (const m of s.launch_monitors ?? []) counts[m] = (counts[m] ?? 0) + 1
+    for (const value of new Map((s[key] ?? []).map((v) => [v.toLowerCase(), v])).values()) {
+      const entry = counts.get(value.toLowerCase()) ?? [value, 0]
+      entry[1]++
+      counts.set(value.toLowerCase(), entry)
+    }
   }
-  return Object.entries(counts).sort((a, b) => b[1] - a[1])
+  return [...counts.values()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 }
 
 function monitorBrands(shops: CollectionShop[]): string[] {
-  return monitorBrandCounts(shops).map(([brand]) => brand)
+  return tally(shops, "launch_monitors").map(([brand]) => brand)
 }
 
 function priceRange(shops: CollectionShop[]): { min: number; max: number } | null {
-  const mins = shops.map((s) => s.fitting_price_min).filter((n): n is number => n != null && n > 0)
-  if (!mins.length) return null
-  const maxes = shops.map((s) => s.fitting_price_max).filter((n): n is number => n != null && n > 0)
-  return { min: Math.min(...mins), max: maxes.length ? Math.max(...maxes) : Math.min(...mins) }
+  const priced = shops.filter((s) => s.fitting_price_min != null && s.fitting_price_min > 0)
+  if (!priced.length) return null
+  return {
+    min: Math.min(...priced.map((s) => s.fitting_price_min!)),
+    max: Math.max(...priced.map((s) => s.fitting_price_max ?? s.fitting_price_min!)),
+  }
 }
 
 function listWords(items: string[]): string {
@@ -55,73 +64,113 @@ function listWords(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
 }
 
-/** Shared data sentences appended to both city and state intros. */
-function dataSentences(shops: CollectionShop[]): string {
-  const parts: string[] = []
-  const brands = monitorBrands(shops).slice(0, 4)
-  if (brands.length) {
-    parts.push(`Launch monitors on record here include ${listWords(brands)}.`)
-  }
-  const price = priceRange(shops)
-  if (price) {
-    parts.push(
-      price.max > price.min
-        ? `Published fitting prices run from $${price.min} to $${price.max}.`
-        : `Published fitting prices start at $${price.min}.`,
-    )
-  }
-  const independent = shops.filter((s) => s.ownership_type === "independent").length
-  if (independent > 0 && shops.length > 1) {
-    parts.push(
-      independent === shops.length
-        ? `Every shop listed is independently owned.`
-        : `${independent} of the ${shops.length} shops are independently owned.`,
-    )
-  }
-  return parts.join(" ")
+/** "A, B and C", or "A, B, C and 4 more" past the limit. */
+function listSome(items: string[], limit: number): string {
+  return items.length <= limit
+    ? listWords(items)
+    : `${items.slice(0, limit).join(", ")} and ${items.length - limit} more`
 }
 
-/** Hard, place-specific statistic ("6 of the 33 shops run TrackMan") — the
-    concrete number an AI answer engine can cite for this place. Empty when
-    no shop on the page publishes its launch monitor setup, or when the page
-    has a single shop (a "1 of the 1 shops" stat reads as filler, not data). */
-function techStatSentence(place: string, shops: CollectionShop[]): string {
-  if (shops.length < 2) return ""
-  const brandCounts = monitorBrandCounts(shops)
-  const withTech = shops.filter((s) => (s.launch_monitors?.length ?? 0) > 0).length
-  return withTech > 0 && brandCounts.length
-    ? `${withTech} of the ${shops.length} ${place} shops publish their launch monitor setup, including ${brandCounts[0][1]} running ${brandCounts[0][0]}.`
-    : ""
+/** "5 of the 12 shops" / "All 12 shops" — callers guarantee 2+ shops. */
+function shareOf(count: number, total: number, noun = "shops"): string {
+  return count === total ? `All ${total} ${noun}` : `${count} of the ${total} ${noun}`
+}
+
+/** Picks the verb for a shareOf() subject. */
+const verb = (count: number, singular: string, plural: string) => (count === 1 ? singular : plural)
+
+/** "TrackMan (4 shops), Foresight (2) and GCQuad (1)" */
+function countedList(counts: [string, number][], limit: number): string {
+  return listWords(
+    counts
+      .slice(0, limit)
+      .map(([name, n], i) => `${name} (${n}${i === 0 ? ` ${n === 1 ? "shop" : "shops"}` : ""})`),
+  )
+}
+
+/** What the published prices on a page add up to; "" when nobody publishes one. */
+function priceSentence(shops: CollectionShop[]): string {
+  const priced = shops.filter((s) => s.fitting_price_min != null && s.fitting_price_min > 0)
+  const range = priceRange(shops)
+  if (!range) return ""
+  if (priced.length === 1) return `${priced[0].name} publishes ${pricePhrase(priced[0])}.`
+  const share = `${shareOf(priced.length, shops.length)} publish a fitting price`
+  if (range.min === range.max) return `${share}, each starting at $${range.min}.`
+  const starts = priced.map((s) => s.fitting_price_min!).sort((a, b) => a - b)
+  const mid = starts.length / 2
+  const median = Math.round((starts[Math.ceil(mid) - 1] + starts[Math.floor(mid)]) / 2)
+  return `${share}. Prices run from $${range.min} to $${range.max}, with a median starting price of $${median}.`
+}
+
+function verifiedSentence(shops: CollectionShop[]): string {
+  const verified = shops.filter(isVerified).length
+  if (!verified) return ""
+  if (shops.length === 1) return "The listing is claimed and verified by the shop's owner."
+  return `${shareOf(verified, shops.length, "listings")} ${verb(verified, "is", "are")} claimed and verified by the shop's owner.`
+}
+
+/** Shared data sentences for the city, state and category intros. Each one is
+    left out when no shop on the page has the data behind it. */
+function dataSentences(shops: CollectionShop[]): string {
+  const parts = [priceSentence(shops)]
+
+  const brands = tally(shops, "brands_fitted")
+  if (brands.length) {
+    parts.push(
+      brands[0][1] > 1
+        ? `The brands fitted at the most shops are ${countedList(brands, 4)}.`
+        : `Brands fitted include ${listWords(brands.slice(0, 4).map(([b]) => b))}.`,
+    )
+  }
+
+  const monitors = tally(shops, "launch_monitors")
+  if (monitors.length) {
+    parts.push(
+      shops.length > 1
+        ? `Launch monitors on record: ${countedList(monitors, 4)}.`
+        : `Launch monitors on record: ${listWords(monitors.slice(0, 4).map(([m]) => m))}.`,
+    )
+  }
+
+  parts.push(verifiedSentence(shops))
+
+  const independent = shops.filter((s) => s.ownership_type === "independent").length
+  if (independent > 0 && shops.length > 1) {
+    parts.push(`${shareOf(independent, shops.length)} ${verb(independent, "is", "are")} independently owned.`)
+  }
+  return parts.filter(Boolean).join(" ")
+}
+
+/** Opening sentence: how many shops are listed, and how many fit clubs.
+    `where` completes "listed …", e.g. "in Austin, Texas". */
+function countSentence(shops: CollectionShop[], where: string): string {
+  const fitting = shops.filter((s) => s.offers_fitting).length
+  if (shops.length === 1) {
+    return `${shops[0].name} is the one golf shop listed ${where}${fitting ? ", and it offers club fitting" : ""}.`
+  }
+  return fitting
+    ? `${shareOf(fitting, shops.length, "golf shops")} listed ${where} ${verb(fitting, "offers", "offer")} club fitting.`
+    : `${shops.length} golf shops are listed ${where}.`
 }
 
 export function stateIntro(stateName: string, shops: CollectionShop[], cityCount: number): string {
-  const opening = `Comparing golf club fitters in ${stateName}? Browse ${shops.length} ${shops.length === 1 ? "listing" : "fitters, retailers, and simulators"} across ${cityCount} ${
-    cityCount === 1 ? "city" : "cities"
-  }, with fitting prices, launch monitor technology, and ownership shown where we've verified them.`
-  const data = dataSentences(shops)
-  const techStat = techStatSentence(stateName, shops)
-  const closing = `Compare the listings below to find the right fit close to home.`
-  return [opening, data, techStat, closing].filter(Boolean).join(" ")
+  const where = cityCount > 1 ? `across ${cityCount} cities in ${stateName}` : `in ${stateName}`
+  return [countSentence(shops, where), dataSentences(shops)].filter(Boolean).join(" ")
 }
 
 export function cityIntro(city: string, stateName: string, shops: CollectionShop[]): string {
-  const opening = `Find golf club fitting in ${city}, ${stateName}. We list ${shops.length} ${
-    shops.length === 1 ? "shop" : "shops"
-  } offering custom club fitting, equipment retail, and simulator sessions.`
-  const data = dataSentences(shops)
-  const techStat = techStatSentence(city, shops)
   // Repair demand lands on city pages (GSC: "golf repair shop", "golf club
-  // repair near me") but the copy never said the word — this sentence renders
-  // only where a listed shop actually offers the service.
-  const repairCount = repairShopCount(shops)
-  const repair =
-    repairCount === 0
+  // repair near me"), so say it wherever a listed shop offers the service.
+  const repair = repairShops(shops).length
+  const repairSentence =
+    repair === 0
       ? ""
       : shops.length === 1
-        ? `The shop listed also offers golf club repair — regripping, reshafting, and loft and lie adjustment.`
-        : `${repairCount === shops.length ? "All" : repairCount} of the ${shops.length} shops also offer golf club repair — regripping, reshafting, and loft and lie adjustment.`
-  const closing = `Compare ratings, prices, and services to book the fitting that suits your game.`
-  return [opening, data, techStat, repair, closing].filter(Boolean).join(" ")
+        ? "It also offers club repair."
+        : `${shareOf(repair, shops.length)} ${verb(repair, "offers", "offer")} club repair.`
+  return [countSentence(shops, `in ${city}, ${stateName}`), dataSentences(shops), repairSentence]
+    .filter(Boolean)
+    .join(" ")
 }
 
 export function categoryIntro(label: string, shops: CollectionShop[], stateCount: number): string {
@@ -153,77 +202,101 @@ export interface CollectionShop extends ShopFact {
   fitting_price_max?: number | null
   ownership_type?: string | null
   services_array?: string[] | null
+  brands_fitted?: string[] | null
+  claimed_at?: string | null
 }
 
-function repairShopCount(shops: CollectionShop[]): number {
-  return shops.filter((s) => s.services_array?.includes("Club Repair")).length
+function repairShops(shops: CollectionShop[]): CollectionShop[] {
+  return shops.filter((s) => s.services_array?.includes("Club Repair"))
 }
 
-function topRatedFaq(place: string, shops: ShopFact[]): FaqItem | null {
-  const rated = shops.filter((s) => s.rating != null && s.rating >= 4)
-  if (!rated.length) return null
-  const top = rated.reduce((a, b) => ((b.rating ?? 0) > (a.rating ?? 0) ? b : a))
-  return {
-    question: `Who is the highest-rated club fitter in ${place}?`,
-    answer: `${top.name} is currently the highest-rated shop listed in ${place}, with a ${top.rating}/5 rating. Ratings change as new reviews come in, so compare the listings above before you book.`,
+const names = (shops: ShopFact[]) => shops.map((s) => s.name)
+
+/**
+ * FAQs for a city or state page. Every question is answered from this page's own
+ * shops and dropped when they can't answer it, so no two places share an answer.
+ * A lone shop gets none: its facts are already in the intro and on its listing.
+ */
+export function placeFaqs(place: string, shops: CollectionShop[]): FaqItem[] {
+  const total = shops.length
+  if (total < 2) return []
+  const items: FaqItem[] = []
+
+  const fitters = shops.filter((s) => s.offers_fitting)
+  if (fitters.length) {
+    items.push({
+      question: `Where can I get fitted for golf clubs in ${place}?`,
+      answer:
+        fitters.length === 1
+          ? `${fitters[0].name} is the one shop of the ${total} listed in ${place} with club fitting on record.`
+          : `${shareOf(fitters.length, total)} listed in ${place} offer club fitting: ${listSome(names(fitters), 5)}.`,
+    })
   }
-}
 
-function fittingCountFaq(place: string, shops: ShopFact[]): FaqItem | null {
-  const fitting = shops.filter((s) => s.offers_fitting).length
-  if (!fitting) return null
-  return {
-    question: `How many shops in ${place} offer club fitting?`,
-    answer: `${fitting} of the ${shops.length} ${place} ${
-      shops.length === 1 ? "shop" : "shops"
-    } in this directory explicitly ${fitting === 1 ? "offers" : "offer"} club fitting. Others focus on retail, repair, lessons, or simulator time — check each listing's services for details.`,
+  const price = priceSentence(shops)
+  if (price) {
+    const lowest = priceRange(shops)!.min
+    const cheapest = shops.filter((s) => s.fitting_price_min === lowest)
+    const several = shops.filter((s) => s.fitting_price_min != null && s.fitting_price_min > 0).length > 1
+    items.push({
+      question: `How much does a golf club fitting cost in ${place}?`,
+      answer: several
+        ? `${price} The lowest starting price, $${lowest}, is at ${listSome(names(cheapest), 3)}.`
+        : `${price} It is the only ${place} shop listed here with a published price.`,
+    })
   }
-}
 
-/** Local price FAQ built from this page's actual published prices — a concrete,
-    quotable answer ("in Austin fittings start at $75") that boilerplate can't
-    give. Returns null when no shop on the page has a published price. */
-function localPriceFaq(place: string, shops: CollectionShop[]): FaqItem | null {
-  const price = priceRange(shops)
-  if (!price) return null
-  const spread =
-    price.max > price.min
-      ? `published fitting prices range from $${price.min} to $${price.max}`
-      : `published fitting prices start at $${price.min}`
-  return {
-    question: `How much does a golf club fitting cost in ${place}?`,
-    answer: `Among the ${place} shops in this directory that publish prices, ${spread}. Nationally, a single-club fitting typically runs $50–$150 and a full-bag fitting more; many shops credit the fee toward clubs you buy. Check each listing for its current menu.`,
+  const verified = shops.filter(isVerified)
+  if (verified.length) {
+    items.push({
+      question: `How many ${place} listings are verified by the shop's owner?`,
+      answer: `${shareOf(verified.length, total)}: ${listSome(names(verified), 5)}.`,
+    })
   }
-}
 
-/** Repair FAQ from this page's real service data — answers the "golf club
-    repair near me" queries that GSC shows landing on city pages. Null when no
-    listed shop offers the service, so the page never claims repair it can't
-    deliver. */
-function localRepairFaq(place: string, shops: CollectionShop[]): FaqItem | null {
-  const count = repairShopCount(shops)
-  if (!count) return null
-  return {
-    question: `Where can I get golf clubs repaired in ${place}?`,
-    answer: `${
-      shops.length === 1
-        ? `The ${place} shop in this directory offers`
-        : `${count} of the ${shops.length} ${place} shops in this directory ${count === 1 ? "offers" : "offer"}`
-    } golf club repair — services like regripping, reshafting, and loft and lie adjustment. Check each listing's services above, or browse our national club repair directory for typical prices and turnaround times.`,
+  const brands = tally(shops, "brands_fitted")
+  if (brands.length) {
+    const listing = shops.filter((s) => s.brands_fitted?.length).length
+    items.push({
+      question: `Which club brands can I get fitted for in ${place}?`,
+      answer: `${shareOf(listing, total)} ${verb(listing, "has", "have")} fitted brands on record: ${countedList(brands, 8)}.`,
+    })
   }
-}
 
-/** Launch-monitor FAQ from this page's real tech data. */
-function localTechFaq(place: string, shops: CollectionShop[]): FaqItem | null {
-  const brands = monitorBrands(shops)
-  if (!brands.length) return null
-  return {
-    question: `What launch monitor technology do ${place} club fitters use?`,
-    answer: `Shops in ${place} with verified fitting technology use ${listWords(brands.slice(0, 5))}. The listings above show each shop's equipment where we've confirmed it — worth checking, since the launch monitor drives the quality of your fitting data.`,
+  const monitors = tally(shops, "launch_monitors")
+  if (monitors.length) {
+    const listing = shops.filter((s) => s.launch_monitors?.length).length
+    items.push({
+      question: `What launch monitors do ${place} club fitters use?`,
+      answer: `${shareOf(listing, total)} ${verb(listing, "has", "have")} a launch monitor on record: ${countedList(monitors, 6)}.`,
+    })
   }
+
+  // Answers the "golf club repair near me" queries GSC shows landing here.
+  const repair = repairShops(shops)
+  if (repair.length) {
+    items.push({
+      question: `Where can I get golf clubs repaired in ${place}?`,
+      answer: `${shareOf(repair.length, total)} ${verb(repair.length, "offers", "offer")} club repair: ${listSome(names(repair), 5)}.`,
+    })
+  }
+
+  const rated = fitters.filter((s) => s.rating != null && s.rating >= 4)
+  if (rated.length) {
+    const best = Math.max(...rated.map((s) => s.rating!))
+    const top = rated.filter((s) => s.rating === best)
+    items.push({
+      question: `Who is the highest-rated club fitter in ${place}?`,
+      answer:
+        top.length === 1
+          ? `${top[0].name} has the highest Google rating of the fitters listed in ${place}, at ${best}/5.`
+          : `${top.length} fitters listed in ${place} share the highest Google rating, ${best}/5: ${listSome(names(top), 5)}.`,
+    })
+  }
+  return items
 }
 
-/* ── FAQs ── */
+/* ── Generic FAQs (category pages only) ── */
 function baseFittingFaqs(opts: { skipCost?: boolean } = {}): FaqItem[] {
   return [
     {
@@ -247,41 +320,6 @@ function baseFittingFaqs(opts: { skipCost?: boolean } = {}): FaqItem[] {
       answer:
         "A single-club fitting typically takes 30–60 minutes, while a full-bag fitting can take two hours or more. It's best to book ahead so the fitter can allocate enough time.",
     },
-  ]
-}
-
-export function stateFaqs(stateName: string, shops: CollectionShop[] = []): FaqItem[] {
-  const priceFaq = localPriceFaq(stateName, shops)
-  return [
-    {
-      question: `How do I find a golf club fitter in ${stateName}?`,
-      answer: `Use this directory to browse fitters by city across ${stateName}. Each listing includes the shop's services, rating, and contact information so you can compare options near you.`,
-    },
-    ...[
-      priceFaq,
-      localTechFaq(stateName, shops),
-      fittingCountFaq(stateName, shops),
-      topRatedFaq(stateName, shops),
-    ].filter((f): f is FaqItem => f !== null),
-    ...baseFittingFaqs({ skipCost: priceFaq !== null }),
-  ]
-}
-
-export function cityFaqs(city: string, stateName: string, shops: CollectionShop[] = []): FaqItem[] {
-  const priceFaq = localPriceFaq(city, shops)
-  return [
-    {
-      question: `Where can I get fitted for golf clubs in ${city}?`,
-      answer: `The shops listed on this page offer club fitting in and around ${city}, ${stateName}. Check each listing's services and rating, then contact the shop directly to book a session.`,
-    },
-    ...[
-      priceFaq,
-      localTechFaq(city, shops),
-      localRepairFaq(city, shops),
-      topRatedFaq(city, shops),
-      fittingCountFaq(city, shops),
-    ].filter((f): f is FaqItem => f !== null),
-    ...baseFittingFaqs({ skipCost: priceFaq !== null }),
   ]
 }
 
@@ -332,112 +370,201 @@ export function categoryFaqs(label: string, shops: CollectionShop[] = []): FaqIt
 }
 
 /* ── Listing page (/listing/[slug]) ──
-   A "quick facts" paragraph and data-driven FAQs for each shop profile. The
-   paragraph is deliberately plain, self-contained prose — the sentence an AI
-   answer engine can lift verbatim when asked "who does club fitting in
-   {city}?" (tasks/research/geo-ai-search-2026-07.md, rec #5). Every clause
-   renders only when the underlying data exists. */
+   A summary paragraph, fact rows and FAQs for each shop profile. Every sentence
+   states stored fields and nothing else, and is left out when its field is
+   empty. The summary is plain, self-contained prose that an answer engine can
+   quote when asked "who does club fitting in {city}?". */
 
-/** Lowercase descriptor for the opening sentence, preferring the ownership
-    classification ("independent fitter") over the generic shop type. */
-function shopDescriptor(shop: Shop): string {
+/** Noun for the opening sentence; null when neither column says what the shop is. */
+function shopDescriptor(shop: Shop): string | null {
+  if (shop.ownership_type === "national_chain") return "national fitting chain location"
   const ownership = ownershipLabel(shop.ownership_type)
   if (ownership) return ownership.toLowerCase()
-  if (shop.shop_type) return shop.shop_type.toLowerCase()
-  return "golf shop"
+  switch (shop.shop_type) {
+    case "Clubfitter":             return "club fitter"
+    case "Retailer":               return "golf retailer"
+    case "Simulator":              return "golf simulator venue"
+    case "Golf Course / Pro Shop": return "golf pro shop"
+    case "Instruction":            return "golf instruction business"
+    case "Driving Range":          return "driving range"
+    default:                       return null
+  }
 }
 
-export function listingQuickFacts(shop: Shop): string {
+/** "fitting prices from $150 to $400" — the caller has checked a price exists. */
+function pricePhrase(shop: { fitting_price_min?: number | null; fitting_price_max?: number | null }): string {
+  const { fitting_price_min: min, fitting_price_max: max } = shop
+  if (min != null && max != null && max !== min) return `fitting prices from $${min} to $${max}`
+  if (min != null) return `fitting prices starting at $${min}`
+  return `fitting prices up to $${max}`
+}
+
+const hasPrice = (shop: Shop) => shop.fitting_price_min != null || shop.fitting_price_max != null
+
+/** Only these two fields say the shop fits clubs. A launch monitor alone
+    doesn't: simulator bars have them too. */
+const fitsClubs = (shop: Shop) => Boolean(shop.offers_fitting) || hasPrice(shop)
+
+/** "indoor" / "outdoor"; null when unset or stored as "Unknown". */
+function fittingSetting(shop: Shop): string | null {
+  const setting = shop.fitting_environment?.trim().toLowerCase()
+  return setting && setting !== "unknown" ? setting : null
+}
+
+export function listingSummary(shop: Shop): string {
   const parts: string[] = []
 
   const place = [shop.city && expandCityName(shop.city), shop.state].filter(Boolean).join(", ")
   const descriptor = shopDescriptor(shop)
-  const article = /^[aeiou]/.test(descriptor) ? "an" : "a"
-  parts.push(`${shop.name} is ${article} ${descriptor}${place ? ` in ${place}` : ""}.`)
+  if (descriptor) {
+    const article = /^[aeiou]/.test(descriptor) ? "an" : "a"
+    parts.push(`${shop.name} is ${article} ${descriptor}${place ? ` in ${place}` : ""}.`)
+  } else if (place) {
+    parts.push(`${shop.name} is in ${place}.`)
+  }
 
-  const price = formatFittingPrice(shop.fitting_price_min, shop.fitting_price_max)
-  if (shop.offers_fitting || price) {
-    const env = shop.fitting_environment ? ` ${shop.fitting_environment.toLowerCase()}` : ""
+  if (fitsClubs(shop)) {
+    const setting = fittingSetting(shop)
+    const fitting = `It offers ${setting ? `${setting} ` : ""}club fitting`
+    parts.push(hasPrice(shop) ? `${fitting}, with published ${pricePhrase(shop)}.` : `${fitting}.`)
+  }
+  if (shop.brands_fitted?.length) parts.push(`Brands fitted: ${listWords(shop.brands_fitted)}.`)
+  if (shop.launch_monitors?.length) parts.push(`Launch monitors on record: ${listWords(shop.launch_monitors)}.`)
+  if (shop.bay_count) parts.push(`It has ${shop.bay_count} fitting ${shop.bay_count === 1 ? "bay" : "bays"}.`)
+  if (shop.in_house_build) parts.push("Clubs are built in-house.")
+  if (shop.mobile_fitting) parts.push("Mobile fitting is available.")
+  if (shop.credentials?.length) parts.push(`Credentials on record: ${listWords(shop.credentials)}.`)
+  if (shop.year_established != null) parts.push(`The shop was established in ${shop.year_established}.`)
+  if (shop.rating && shop.rating > 0) {
     parts.push(
-      price
-        ? `The shop offers${env} club fitting with published prices of ${price.toLowerCase()}.`
-        : `The shop offers${env} custom club fitting.`,
+      shop.reviews && shop.reviews > 0
+        ? `It is rated ${shop.rating}/5 on Google across ${shop.reviews} ${shop.reviews === 1 ? "review" : "reviews"}.`
+        : `It is rated ${shop.rating}/5 on Google.`,
     )
   }
-
-  if (shop.launch_monitors && shop.launch_monitors.length > 0) {
-    parts.push(`Fitting technology on record: ${listWords(shop.launch_monitors)}.`)
-  }
-
-  if (shop.brands_fitted && shop.brands_fitted.length > 0) {
-    parts.push(`Brands fitted include ${listWords(shop.brands_fitted)}.`)
-  }
-
-  if (shop.year_established != null) {
-    parts.push(`The shop has been in business since ${shop.year_established}.`)
-  }
-
-  if (shop.rating && shop.rating > 0 && shop.reviews && shop.reviews > 0) {
-    parts.push(`Golfers rate it ${shop.rating}/5 across ${shop.reviews} reviews.`)
-  }
+  if (isVerified(shop)) parts.push("The listing is claimed and verified by the shop's owner.")
 
   return parts.join(" ")
 }
 
+export interface FactRow {
+  label: string
+  value: string
+  note?: string
+}
+
+/** The fitting facts shown first on a listing page, most useful first. */
+export function listingFactRows(shop: Shop): FactRow[] {
+  const price = formatFittingPrice(shop.fitting_price_min, shop.fitting_price_max)
+  const fits = fitsClubs(shop)
+  const setting = fits ? fittingSetting(shop) : null
+  const rows: (FactRow | null)[] = [
+    price ? { label: "Fitting price", value: price, note: "reported from shop website" } : null,
+    shop.offers_fitting ? { label: "Club fitting", value: "Available" } : null,
+    setting ? { label: "Fitting environment", value: setting[0].toUpperCase() + setting.slice(1) } : null,
+    fits && shop.public_fitting ? { label: "Open to the public", value: "Yes" } : null,
+    shop.brands_fitted?.length ? { label: "Brands fitted", value: shop.brands_fitted.join(" · ") } : null,
+    shop.launch_monitors?.length ? { label: "Launch monitors", value: shop.launch_monitors.join(" · ") } : null,
+    shop.credentials?.length ? { label: "Credentials", value: shop.credentials.join(" · ") } : null,
+    shop.bay_count ? { label: "Fitting bays", value: String(shop.bay_count) } : null,
+    shop.mobile_fitting ? { label: "Mobile fitting", value: "Available" } : null,
+    shop.in_house_build ? { label: "Club building", value: "In-house" } : null,
+    shop.year_established != null ? { label: "Established", value: String(shop.year_established) } : null,
+  ]
+  return rows.filter((r): r is FactRow => r !== null)
+}
+
+/** Reader-facing names for provenance-ledger attributes. Anything not listed
+    here isn't shown on the page and so isn't mentioned. */
+const OWNER_FACT_LABELS: Record<string, string> = {
+  fitting_price_min: "fitting price",
+  fitting_price_max: "fitting price",
+  offers_fitting: "club fitting",
+  brands_fitted: "brands fitted",
+  launch_monitors: "launch monitors",
+  credentials: "credentials",
+  bay_count: "fitting bays",
+  mobile_fitting: "mobile fitting",
+  in_house_build: "club building",
+  year_established: "year established",
+  services_array: "services",
+  working_hours: "hours",
+  ownership_type: "ownership",
+  street: "street address",
+  phone: "phone",
+  website: "website",
+}
+
+/** "Confirmed by the shop's owner: brands fitted, services and phone." */
+export function ownerConfirmedSentence(attributes: string[]): string | null {
+  const labels = Object.entries(OWNER_FACT_LABELS)
+    .filter(([attribute]) => attributes.includes(attribute))
+    .map(([, label]) => label)
+  return labels.length ? `Confirmed by the shop's owner: ${listWords([...new Set(labels)])}.` : null
+}
+
+/** Brand → its fitting guide. */
+const BRAND_GUIDES: Record<string, string> = {
+  ping: "ping-fitting",
+  titleist: "titleist-fitting",
+  taylormade: "taylormade-fitting",
+  callaway: "callaway-fitting",
+  mizuno: "mizuno-fitting",
+  srixon: "srixon-cleveland-fitting",
+  cleveland: "srixon-cleveland-fitting",
+}
+
+/** Two guides for a listing page: always the cost guide, plus the one that fits
+    this shop. A brand guide only suits a shop that fits that brand alone; most
+    fit many, and there the question is how to choose a fitter. */
+export function listingGuideSlugs(shop: Shop): string[] {
+  const brandGuides = new Set((shop.brands_fitted ?? []).map((b) => BRAND_GUIDES[b.trim().toLowerCase()]))
+  const [brandGuide] = brandGuides
+  const second =
+    brandGuides.size === 1 && brandGuide
+      ? brandGuide
+      : shop.ownership_type === "national_chain"
+        ? "club-champion-vs-independent-fitter"
+        : "how-to-choose-a-club-fitter"
+  return ["golf-club-fitting-cost", second]
+}
+
 export function listingFaqs(shop: Shop): FaqItem[] {
   const place = [shop.city && expandCityName(shop.city), shop.state_code].filter(Boolean).join(", ")
-  const price = formatFittingPrice(shop.fitting_price_min, shop.fitting_price_max)
+  const monitors = shop.launch_monitors ?? []
+  const brands = shop.brands_fitted ?? []
+  const setting = fittingSetting(shop)
   const items: (FaqItem | null)[] = [
-    shop.offers_fitting || price || (shop.launch_monitors?.length ?? 0) > 0
+    fitsClubs(shop)
       ? {
           question: `Does ${shop.name} offer golf club fitting?`,
-          answer: `Yes — ${shop.name} in ${place} offers club fitting${
-            shop.fitting_environment ? ` (${shop.fitting_environment.toLowerCase()})` : ""
-          }${
-            (shop.launch_monitors?.length ?? 0) > 0
-              ? ` using ${listWords(shop.launch_monitors ?? [])}`
-              : ""
-          }. Contact the shop directly to book a session.`,
+          answer: `Yes. ${shop.name} offers ${setting ? `${setting} ` : ""}club fitting${place ? ` in ${place}` : ""}.`,
         }
       : null,
-    price
+    hasPrice(shop)
       ? {
           question: `How much does a club fitting cost at ${shop.name}?`,
-          answer: `${shop.name} lists fitting prices of ${price.toLowerCase()}, as reported from the shop's website. Nationally, a single-club fitting typically runs $50–$150 and a full-bag fitting more — confirm the current menu with the shop before booking.`,
+          answer: `${shop.name} publishes ${pricePhrase(shop)}.`,
         }
       : null,
-    (shop.launch_monitors?.length ?? 0) > 0
+    monitors.length
       ? {
           question: `What launch monitor technology does ${shop.name} use?`,
-          answer: `${shop.name} has ${listWords(shop.launch_monitors ?? [])} on record. The launch monitor drives the quality of your fitting data, so it's worth confirming the setup when you book.`,
+          answer: `${shop.name} has ${listWords(monitors)} on record.`,
         }
       : null,
-    (shop.brands_fitted?.length ?? 0) > 0
+    brands.length
       ? {
           question: `What club brands does ${shop.name} fit?`,
-          answer: `${shop.name} has ${listWords(shop.brands_fitted ?? [])} on record as fitted brands${
-            shop.ownership_type === "independent"
-              ? ". As an independently owned shop, it isn't tied to a single manufacturer's lineup"
-              : ""
-          }. Brand availability changes, so confirm the current matrix when you book.`,
+          answer: `${shop.name} ${shop.ownership_type === "independent" ? "is independently owned and " : ""}has ${
+            brands.length
+          } fitted ${brands.length === 1 ? "brand" : "brands"} on record: ${listWords(brands)}.`,
         }
       : null,
-    // Brand-agnostic question only where the data supports a real answer:
-    // independent ownership plus at least two fitted brands on record.
-    shop.ownership_type === "independent" && (shop.brands_fitted?.length ?? 0) >= 2
-      ? {
-          question: `Is ${shop.name} brand agnostic?`,
-          answer: `${shop.name} is independently owned and has ${
-            (shop.brands_fitted ?? []).length
-          } brands on record (${listWords(shop.brands_fitted ?? [])}), rather than selling a single manufacturer's line. Ask the shop which heads and shafts are in its current fitting matrix.`,
-        }
-      : null,
-    shop.city
+    shop.street && shop.city
       ? {
           question: `Where is ${shop.name} located?`,
-          answer: `${shop.name} is located at ${[shop.street, shop.city, `${shop.state} ${shop.postal_code ?? ""}`.trim()]
-            .filter(Boolean)
-            .join(", ")}. See the map on this page for directions, or browse more fitters in ${shop.city} in this directory.`,
+          answer: `${shop.name} is at ${[shop.street, shop.city, `${shop.state} ${shop.postal_code ?? ""}`.trim()].join(", ")}.`,
         }
       : null,
   ]

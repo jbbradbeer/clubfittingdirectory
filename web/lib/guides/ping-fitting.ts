@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const pingFittingGuide: Guide = {
   slug: "ping-fitting",
-  metaTitle: "Ping Fitting: Color Code Chart Explained + Where to Get Fitted",
+  metaTitle: "Ping Fitting: Color Code Chart and Where to Get Fitted",
   metaDescription:
     "What Ping's color code system means, how to read the lie angle chart, what a full Ping fitting covers, and where to find an authorized Ping fitter near you.",
   targetKeyword: "ping fitting",

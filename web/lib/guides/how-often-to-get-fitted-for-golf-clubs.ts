@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const howOftenToGetFittedGuide: Guide = {
   slug: "how-often-to-get-fitted-for-golf-clubs",
-  metaTitle: "How Often Should You Get Fitted for Golf Clubs? (Honest Answer)",
+  metaTitle: "How Often Should You Get Fitted for Golf Clubs? (2026)",
   metaDescription:
     "The honest answer to how often you should get fitted for golf clubs — not the chain's answer. Event-driven triggers matter more than a fixed schedule: swing change, speed drop, new clubs, injury.",
   targetKeyword: "how often to get fitted for golf clubs",

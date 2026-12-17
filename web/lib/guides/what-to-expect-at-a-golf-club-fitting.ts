@@ -2,7 +2,7 @@ import type { Guide } from "@/lib/guides/types"
 
 export const whatToExpectAtAGolfClubFittingGuide: Guide = {
   slug: "what-to-expect-at-a-golf-club-fitting",
-  metaTitle: "What to Expect at a Golf Club Fitting (First-Timer's Guide, 2026)",
+  metaTitle: "What to Expect at a Golf Club Fitting: First-Timer's Guide",
   metaDescription:
     "First golf club fitting? Here's exactly what happens — what to bring, how the session runs, what the fitter is measuring, and how to spot a good fitting vs. a bad one.",
   targetKeyword: "what to expect at a golf club fitting",
@@ -165,6 +165,18 @@ export const whatToExpectAtAGolfClubFittingGuide: Guide = {
     {
       type: "paragraph",
       text: "Second, your baseline performance data: ball speed, carry distance, spin numbers. Keep these. When you get refitted in two or three years — as your swing improves — the comparison will tell you exactly how much has changed and what's worth revisiting.",
+    },
+    {
+      type: "paragraph",
+      text: [
+        "Still deciding where to book? See ",
+        { text: "what a golf club fitting costs", href: "/guides/golf-club-fitting-cost" },
+        ", then compare ",
+        { text: "club fitters", href: "/category/club-fitters" },
+        " or start from ",
+        { text: "your state", href: "/states" },
+        ".",
+      ],
     },
 
     {

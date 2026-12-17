@@ -1,15 +1,19 @@
-import { CORE_FIELDS, countCore, type CoreCounts } from "@/lib/index-policy"
 import { cache } from "react"
+import { coreCities, coreStates, type CoreCity, type CorePlaceRow, type CoreState } from "@/lib/core-places"
+import { haversineMiles } from "@/lib/geo"
+import { CORE_FIELDS, countCore, isCoreListing, type CoreCounts } from "@/lib/index-policy"
 import { createListingSetClient, createStaticClient } from "@/lib/supabase/server"
 import { toCitySlug } from "@/lib/slugs"
 import type { Shop } from "@/types/shop"
 import { TOP_RATED_MIN_RATING, TOP_RATED_MIN_REVIEWS } from "@/lib/badges"
 import {
+  CARD_AND_CORE_FIELDS,
   CARD_FIELDS,
   fetchAllRows,
   PUBLIC_SHOP_FIELDS,
   queryListings,
   sanitizeSearchTerm,
+  tallyCities,
   tallyStates,
   tallyTypes,
   type DirectoryResult,
@@ -213,28 +217,6 @@ export async function searchShops(
   return (data as SearchSuggestion[]) ?? []
 }
 
-/* ── Nearby shops in same state, excluding current slug ── */
-export async function getNearbyShops(
-  stateCode: string,
-  excludeSlug: string,
-  limit = 3,
-): Promise<Shop[]> {
-  const supabase = createStaticClient()
-  const { data, error } = await supabase
-    .from("shops")
-    .select(CARD_FIELDS)
-    .eq("status", "active")
-    .eq("state_code", stateCode)
-    .neq("slug", excludeSlug)
-    .order("is_featured", { ascending: false })
-    .order("rating", { ascending: false, nullsFirst: false })
-    .order("id", { ascending: true }) // stable tiebreaker — keeps "nearby" picks identical between regenerations
-    .limit(limit)
-
-  if (error) throw error
-  return (data as unknown as Shop[]) ?? []
-}
-
 /* ── All shops in a state (for state page — full listing) ── */
 export async function getShopsForStatePage(
   stateCode: string,
@@ -243,7 +225,7 @@ export async function getShopsForStatePage(
   const data = await fetchAllRows<Shop>(() => {
     const q = supabase
       .from("shops")
-      .select(CARD_FIELDS)
+      .select(CARD_AND_CORE_FIELDS)
       .eq("status", "active")
       .eq("state_code", stateCode)
       .order("is_featured", { ascending: false })
@@ -339,77 +321,43 @@ export async function getAllShopTypes(): Promise<string[]> {
    re-exported here so existing imports keep working. */
 export { toCitySlug } from "@/lib/slugs"
 
-/* ── Core counts for the Google index policy (lib/index-policy.ts) ──
+/* ── Rows behind the Google index policy (lib/index-policy.ts) ──
    Optionally narrowed to one state, so a city/state page only reads its own.
-   cache()'d per request. */
-export const getCoreCounts = cache(async (stateCode?: string): Promise<CoreCounts> => {
-  const supabase = (stateCode ? createStaticClient() : createListingSetClient())
-  const rows = await fetchAllRows<Parameters<typeof countCore>[0][number]>(() => {
-    let q = supabase.from("shops").select(CORE_FIELDS).eq("status", "active")
+   cache()'d per request. `listingSet` picks the tagged client, which pages must
+   not use (see createListingSetClient). */
+const getCoreRows = cache(async (stateCode: string | undefined, listingSet: boolean): Promise<CorePlaceRow[]> => {
+  const supabase = listingSet ? createListingSetClient() : createStaticClient()
+  return fetchAllRows<CorePlaceRow>(() => {
+    let q = supabase.from("shops").select(`${CORE_FIELDS}, latitude, longitude`).eq("status", "active")
     if (stateCode) q = q.eq("state_code", stateCode)
-    return q.order("id", { ascending: true }) as unknown as PagedQuery<Parameters<typeof countCore>[0][number]>
+    return q.order("id", { ascending: true }) as unknown as PagedQuery<CorePlaceRow>
   })
-  return countCore(rows)
 })
 
-/* ── All city slugs (for generateStaticParams on city page) ── */
+export const getCoreCounts = cache(async (stateCode?: string): Promise<CoreCounts> =>
+  countCore(await getCoreRows(stateCode, !stateCode)))
+
+/* ── Core cities and states as link targets (city pages, guides) ── */
+export const getCorePlaces = cache(async (
+  stateCode?: string,
+): Promise<{ cities: CoreCity[]; states: CoreState[] }> => {
+  const rows = await getCoreRows(stateCode, false)
+  return { cities: coreCities(rows), states: coreStates(rows) }
+})
+
+/* ── All city slugs (generateStaticParams, sitemaps, llms.txt) ──
+   `indexable` is the city page's own all-engine robots gate (tallyCities). */
 export async function getAllCitySlugs(): Promise<
   { citySlug: string; shopCount: number; indexable: boolean }[]
 > {
   const supabase = createListingSetClient()
-  const data = await fetchAllRows<{
-    city: string
-    state_code: string
-    latitude: number | null
-    longitude: number | null
-  }>(() =>
+  return tallyCities(await fetchAllRows<Parameters<typeof tallyCities>[0][number]>(() =>
     supabase
       .from("shops")
       .select("city, state_code, latitude, longitude")
       .eq("status", "active")
       .order("id", { ascending: true }),
-  )
-
-  const cities = new Map<string, { count: number; anchor: { lat: number; lng: number } | null }>()
-  const located: { slug: string; lat: number; lng: number }[] = []
-  for (const row of data) {
-    if (!row.city || !row.state_code) continue
-    const slug = toCitySlug(row.city, row.state_code)
-    const entry = cities.get(slug) ?? { count: 0, anchor: null }
-    entry.count++
-    // First located shop becomes the anchor — mirrors nearbyForCity, which
-    // anchors the "Other fitters near {city}" module on the city's first shop.
-    if (entry.anchor === null && row.latitude != null && row.longitude != null) {
-      entry.anchor = { lat: row.latitude, lng: row.longitude }
-    }
-    cities.set(slug, entry)
-    if (row.latitude != null && row.longitude != null) {
-      located.push({ slug, lat: row.latitude, lng: row.longitude })
-    }
-  }
-
-  // `indexable` mirrors the city page's robots gate (city/[citySlug] metadata):
-  // multi-shop cities index outright; a one-shop city indexes only when the
-  // nearby-fitters module lifts it to a ≥3-fitter comparison — i.e. ≥2 active
-  // shops with coordinates inside 60 miles, outside the city itself. Keeping
-  // the sitemap in lockstep with that gate means no indexable page is missing
-  // from the sitemap and no noindexed page is listed in it.
-  const NEARBY_RADIUS_MI = 60
-  return [...cities.entries()].map(([citySlug, { count, anchor }]) => {
-    let indexable = count >= 2
-    if (!indexable && anchor) {
-      let nearby = 0
-      for (const s of located) {
-        if (s.slug === citySlug) continue
-        if (haversineMiles(anchor.lat, anchor.lng, s.lat, s.lng) <= NEARBY_RADIUS_MI) {
-          nearby++
-          if (nearby >= 2) break
-        }
-      }
-      indexable = 1 + nearby >= 3
-    }
-    return { citySlug, shopCount: count, indexable }
-  })
+  ))
 }
 
 /* ── City links for a state (city-page cross-linking) ──
@@ -459,7 +407,7 @@ export const getShopsForCityPage = cache(async (
     fetchAllRows<Shop>(() => {
       let query = supabase
         .from("shops")
-        .select(CARD_FIELDS)
+        .select(CARD_AND_CORE_FIELDS)
         .eq("status", "active")
         .eq("state_code", stateCode)
       if (prefix) query = query.ilike("city", `${prefix}%`)
@@ -502,17 +450,6 @@ export const getShopsForCityPage = cache(async (
    haversine distance in JS. Anchor shops without coordinates simply get an empty
    list (the caller keeps the page noindexed). cache()'d because the city page
    asks for this in both generateMetadata and the body within one request. */
-function haversineMiles(aLat: number, aLng: number, bLat: number, bLng: number): number {
-  const R = 3958.8 // Earth radius, miles
-  const toRad = (d: number) => (d * Math.PI) / 180
-  const dLat = toRad(bLat - aLat)
-  const dLng = toRad(bLng - aLng)
-  const s =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2
-  return 2 * R * Math.asin(Math.sqrt(s))
-}
-
 export const getNearbyShopsByDistance = cache(async (
   lat: number,
   lng: number,
@@ -523,7 +460,8 @@ export const getNearbyShopsByDistance = cache(async (
   // ["independent"] for the alternatives module). opts.excludeSlug drops one
   // shop by slug INSTEAD of the whole anchor city — a chain listing wants
   // same-city independents shown, so city-level exclusion would be wrong there.
-  opts?: { ownership?: string[]; excludeSlug?: string },
+  // opts.coreOnly keeps only listings Google may index (isCoreListing).
+  opts?: { ownership?: string[]; excludeSlug?: string; coreOnly?: boolean },
 ): Promise<(Shop & { distanceMi: number })[]> => {
   const supabase = createStaticClient()
   // Bounding box around the anchor. ~69 miles per degree of latitude; longitude
@@ -536,7 +474,7 @@ export const getNearbyShopsByDistance = cache(async (
   const candidates = await fetchAllRows<Shop>(() => {
     let q = supabase
       .from("shops")
-      .select(CARD_FIELDS)
+      .select(CARD_AND_CORE_FIELDS)
       .eq("status", "active")
       .not("latitude", "is", null)
       .not("longitude", "is", null)
@@ -551,6 +489,7 @@ export const getNearbyShopsByDistance = cache(async (
 
   return candidates
     .filter((s) => s.latitude != null && s.longitude != null)
+    .filter((s) => !opts?.coreOnly || isCoreListing(s))
     .filter((s) =>
       opts?.excludeSlug
         ? s.slug !== opts.excludeSlug

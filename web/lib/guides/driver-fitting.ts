@@ -147,7 +147,11 @@ export const driverFittingGuide: Guide = {
     },
     {
       type: "paragraph",
-      text: "The 'get fitted, buy elsewhere' strategy works well for drivers. The spec from a fitting — shaft model, flex, tip diameter, head, loft, hosel setting — is portable. You can source a matching driver in the used equipment market or from a custom builder for significantly less than buying new from the fitting shop. Many golfers pay for an independent fitting specifically to keep the purchase flexible.",
+      text: [
+        "The 'get fitted, buy elsewhere' strategy works well for drivers. The spec from a fitting — shaft model, flex, tip diameter, head, loft, hosel setting — is portable. You can source a matching driver in the used equipment market or from a custom builder for significantly less than buying new from the fitting shop. Many golfers pay for a fitting at an ",
+        { text: "independent club fitter", href: "/category/club-fitters" },
+        " specifically to keep the purchase flexible.",
+      ],
     },
 
     {
