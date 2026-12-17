@@ -18,6 +18,7 @@ export function ActionButton({
   children,
   className,
   successLabel,
+  disabledReason,
 }: {
   action: (formData: FormData) => Promise<{ error?: string } | void>
   fields: Record<string, string>
@@ -26,6 +27,8 @@ export function ActionButton({
   /** Shown on the button after success, for actions with no visible effect
       on the page (e.g. "Sent ✓" for emails). */
   successLabel?: string
+  /** Turns the button off and says why underneath (e.g. CRM saving on previews). */
+  disabledReason?: string
 }) {
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
@@ -52,12 +55,14 @@ export function ActionButton({
       <button
         type="button"
         onClick={run}
-        disabled={isPending || (done && Boolean(successLabel))}
+        disabled={isPending || Boolean(disabledReason) || (done && Boolean(successLabel))}
+        title={disabledReason}
         className={`inline-flex items-center gap-1.5 disabled:opacity-60 ${className ?? ""}`}
       >
         {isPending && <Loader2 size={13} className="animate-spin" />}
         {done && successLabel ? successLabel : children}
       </button>
+      {disabledReason && <p className="mt-1.5 text-xs text-[var(--color-charcoal-light)]">{disabledReason}</p>}
       {error && <p className="mt-1.5 text-xs text-red-600 max-w-xs">{error}</p>}
     </div>
   )

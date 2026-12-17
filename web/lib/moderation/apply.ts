@@ -72,6 +72,23 @@ function revalidateShop(shop: Parameters<typeof pathsForShop>[0], extra: string[
 
 /* ── Submissions ─────────────────────────────────────────── */
 
+/* Records which listing a submission became, for the admin CRM. Best effort:
+   the listing is already live, so a failure here is logged and ignored. */
+async function linkSubmissionToListing(submissionId: string, slug: string) {
+  try {
+    const supabase = createAdminClient()
+    const { data: shop } = await supabase.from("shops").select("id").eq("slug", slug).single()
+    if (!shop?.id) return
+    const { error } = await supabase
+      .from("shop_submissions")
+      .update({ published_shop_id: shop.id, published_at: new Date().toISOString() })
+      .eq("id", submissionId)
+    if (error) throw error
+  } catch (e) {
+    log.warn("moderation", "could not link submission to its listing", { id: submissionId, error: e })
+  }
+}
+
 export type SubmissionOverrides = {
   city?: string
   state_code?: string
@@ -132,6 +149,7 @@ export async function applySubmissionApproval(
     await release("shop_submissions", id)
     return { error: `Could not create listing: ${insErr.message}` }
   }
+  await linkSubmissionToListing(id, slug)
 
   // The new listing, its index pages, and the pages that show site-wide counts
   // or every pin. Deliberately NOT every listing page (ISR write budget).
