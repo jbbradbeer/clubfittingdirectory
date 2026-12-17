@@ -60,6 +60,10 @@ create index if not exists cfd_crm_notes_lead_idx on public.cfd_crm_notes (cfd_l
 create index if not exists cfd_crm_notes_fr_idx   on public.cfd_crm_notes (fitting_request_id, created_at desc);
 
 -- Private like the other cfd_ tables: RLS on, no policies, no anon/authenticated access.
+-- The public schema's default privileges grant anon/authenticated ALL on new
+-- tables, sequences and functions, so every object this file creates is revoked
+-- explicitly below (tables here, functions in §5). No sequences are created
+-- (uuid keys). The CRM is read and written only by the service role, server-side.
 alter table public.cfd_crm_events enable row level security;
 alter table public.cfd_crm_notes  enable row level security;
 revoke all on public.cfd_crm_events from anon, authenticated;
