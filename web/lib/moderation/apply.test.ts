@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 type Row = Record<string, unknown>
 const db: Record<string, Row[]> = {}
 let failInsertInto: string | null = null
+let failLink = false
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -16,10 +17,13 @@ vi.mock("@/lib/supabase/admin", () => ({
         const rows = (db[table] ??= [])
         if (op === "insert") {
           if (failInsertInto === table) return { data: null, error: { message: "boom" } }
-          rows.push({ ...payload })
+          rows.push({ id: `${table}-new-${rows.length + 1}`, ...payload })
           return { data: [payload], error: null }
         }
         const hit = rows.filter((r) => filters.every((f) => f(r)))
+        if (op === "update" && failLink && "published_shop_id" in payload) {
+          return { data: null, error: { message: "no such column" } }
+        }
         if (op === "update") hit.forEach((r) => Object.assign(r, payload))
         return { data: hit, error: null }
       }
@@ -70,6 +74,7 @@ const claim = (o: Row = {}): Row => ({
 beforeEach(() => {
   for (const k of Object.keys(db)) delete db[k]
   failInsertInto = null
+  failLink = false
   email.mockClear()
   forward.mockReset()
 })
@@ -87,6 +92,20 @@ describe("applySubmissionApproval", () => {
     db.shops = []
     await Promise.all([applySubmissionApproval("sub-123456"), applySubmissionApproval("sub-123456")])
     expect(db.shops).toHaveLength(1)
+  })
+  it("records which listing the submission became", async () => {
+    db.shop_submissions = [sub()]
+    db.shops = []
+    await applySubmissionApproval("sub-123456")
+    expect(db.shop_submissions[0].published_shop_id).toBe(db.shops[0].id)
+    expect(db.shop_submissions[0].published_at).toBeTruthy()
+  })
+  it("still approves when that link can't be saved", async () => {
+    failLink = true
+    db.shop_submissions = [sub()]
+    db.shops = []
+    expect(await applySubmissionApproval("sub-123456")).toEqual({ slug: "the-club-coach-casa-grande-az" })
+    expect(db.shop_submissions[0].review_status).toBe("approved")
   })
   it("cleans the website and drops a non-phone", async () => {
     db.shop_submissions = [sub()]
