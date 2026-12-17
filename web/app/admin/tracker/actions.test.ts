@@ -22,14 +22,18 @@ const FORM_ONLY = `fr:${uid(52)}`
 
 const seed = () => ({
   shops: [
-    { id: uid(101), slug: "shop-one", name: "Shop One", city: "Sampletown", state_code: "OH", status: "active", claimed_at: null },
-    { id: uid(102), slug: "shop-two", name: "Shop Two", city: "Sampletown", state_code: "OH", status: "active", claimed_at: "2026-06-02T01:00:00Z" },
+    { id: uid(101), slug: "shop-one", name: "Shop One", city: "Sampletown", state_code: "OH", status: "active", claimed_at: null,
+      owner_email: "one-owner@example.test", contact_email: null },
+    { id: uid(102), slug: "shop-two", name: "Shop Two", city: "Sampletown", state_code: "OH", status: "active", claimed_at: "2026-06-02T01:00:00Z",
+      owner_email: null, contact_email: "two-contact@example.test" },
+    { id: uid(104), slug: "shop-nocontact", name: "Shop No Contact", city: "Sampletown", state_code: "OH", status: "active", claimed_at: null,
+      owner_email: null, contact_email: null },
     { id: uid(103), slug: "shop-gone", name: "Shop Gone", city: "Sampletown", state_code: "OH", status: "inactive", claimed_at: null },
   ],
   cfd_leads: [{
     id: uid(1), ref: "L01", status: "new", closed_reason: null, shop_id: uid(101), shop_name: "Shop One", hidden_at: null,
     golfer_email: "a@example.test", received_at: "2026-06-18T14:00:00Z", fitting_request_id: null,
-    rerouted_from_shop_id: null, rerouted_from_shop_name: null,
+    rerouted_from_shop_id: null, rerouted_from_shop_name: null, shop_contact: "Shop One desk (one-desk@example.test)",
   }],
   fitting_requests: [
     { id: uid(51), status: "new", outcome: null, shop_id: uid(101), shop_name: "Shop One", visitor_name: "Golfer A",
@@ -39,6 +43,11 @@ const seed = () => ({
       notes: "Private message text" },
   ],
   cfd_shop_inquiries: [{ id: uid(501), shop_id: null, shop_name: "Shop Two", status: "open" }],
+  shop_submissions: [
+    { id: uid(302), name: "Sample Submission", review_status: "approved", published_shop_id: null, published_at: null },
+    { id: uid(303), name: "Sample Pending", review_status: "new", published_shop_id: null, published_at: null },
+    { id: uid(304), name: "Sample Linked", review_status: "approved", published_shop_id: uid(101), published_at: "2026-06-01T00:00:00Z" },
+  ],
   cfd_shop_verification: [{ id: uid(601), shop_id: uid(101), shop_name: "Shop One", status: "pitched", do_not_pitch: false }],
 })
 
@@ -63,6 +72,7 @@ describe("every CRM action", () => {
     ["setPitchStatus", { shop_id: uid(101), status: "declined" }],
     ["linkTrackerRowToShop", { kind: "inquiry", id: uid(501), slug: "shop-two" }],
     ["setInquiryStatus", { id: uid(501), status: "resolved" }],
+    ["linkSubmissionToShop", { id: uid(302), slug: "shop-two" }],
   ]
 
   it("is covered here", () => {
@@ -212,5 +222,49 @@ describe("linkTrackerRowToShop", () => {
     const out = await actions.linkTrackerRowToShop(form({ kind: "verification", id: uid(602), slug: "shop-one" }))
     expect(out?.error).toMatch(/already has/)
     expect(memDb.cfd_shop_verification[1].shop_id).toBeNull()
+  })
+})
+
+describe("setLeadShop contact", () => {
+  it("points shop_contact at the new shop's contact email and logs the old contact", async () => {
+    await actions.setLeadShop(form({ key: LEAD, slug: "shop-two" }))
+    expect(memDb.cfd_leads[0].shop_contact).toBe("two-contact@example.test")
+    expect(events()[0]).toMatchObject({
+      event_type: "lead_rerouted", to_value: uid(102),
+      summary: "Rerouted; previous shop contact: Shop One desk (one-desk@example.test)",
+    })
+  })
+  it("prefers the owner email over the contact email", async () => {
+    memDb.shops[2].contact_email = "nocontact-listing@example.test"
+    memDb.shops[2].owner_email = "nocontact-owner@example.test"
+    await actions.setLeadShop(form({ key: LEAD, slug: "shop-nocontact" }))
+    expect(memDb.cfd_leads[0].shop_contact).toBe("nocontact-owner@example.test")
+  })
+  it("clears shop_contact when the new shop has no contact, and logs none", async () => {
+    memDb.cfd_leads[0].shop_contact = null
+    await actions.setLeadShop(form({ key: LEAD, slug: "shop-nocontact" }))
+    expect(memDb.cfd_leads[0].shop_contact).toBeNull()
+    expect(events()[0].summary).toBe("Rerouted; previous shop contact: none")
+  })
+})
+
+describe("linkSubmissionToShop", () => {
+  const sub = (id: string) => memDb.shop_submissions.find((r) => r.id === id)!
+  it("links an approved, unlinked submission and logs one submission event", async () => {
+    expect(await actions.linkSubmissionToShop(form({ id: uid(302), slug: "shop-two" }))).toBeUndefined()
+    expect(sub(uid(302)).published_shop_id).toBe(uid(102))
+    expect(sub(uid(302)).published_at).toBeTruthy()
+    expect(events()).toHaveLength(1)
+    expect(events()[0]).toMatchObject({ entity_type: "submission", entity_id: uid(302), shop_id: uid(102), event_type: "linked_to_listing", actor: "admin" })
+  })
+  it("refuses a submission that isn't approved, or is already linked", async () => {
+    expect((await actions.linkSubmissionToShop(form({ id: uid(303), slug: "shop-two" })))?.error).toMatch(/approved/)
+    expect((await actions.linkSubmissionToShop(form({ id: uid(304), slug: "shop-two" })))?.error).toMatch(/already/)
+    expect(sub(uid(304)).published_shop_id).toBe(uid(101))
+    expect(events()).toHaveLength(0)
+  })
+  it("refuses an inactive listing", async () => {
+    expect((await actions.linkSubmissionToShop(form({ id: uid(302), slug: "shop-gone" })))?.error).toMatch(/active/)
+    expect(sub(uid(302)).published_shop_id).toBeNull()
   })
 })

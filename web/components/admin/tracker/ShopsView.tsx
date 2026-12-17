@@ -2,6 +2,9 @@ import Link from "next/link"
 import { FilterBar } from "@/components/admin/FilterBar"
 import { Pagination } from "@/components/admin/Pagination"
 import { fmtDay, fmtTs } from "@/lib/crm/dates"
+import { CRM_WRITES_OFF, crmWritesAllowed } from "@/lib/crm/guard"
+import { linkSubmissionToShop } from "@/app/admin/tracker/actions"
+import { ShopPickForm } from "@/components/admin/tracker/CrmForms"
 import { loadCrm } from "@/lib/crm/load"
 import {
   buildShopRows, filterShops, shopHref, unlinkedHref, unlinkedRows, unlistedSubmissions, type CrmShopRow,
@@ -40,6 +43,7 @@ export async function ShopsView({ query }: { query: Query }) {
   const states = [...new Set(all.flatMap((r) => r.shop.state_code ?? []))].sort()
   const unlinked = unlinkedRows(data)
   const submissions = unlistedSubmissions(data.submissions)
+  const off = crmWritesAllowed() ? undefined : CRM_WRITES_OFF
 
   return (
     <div>
@@ -107,6 +111,7 @@ export async function ShopsView({ query }: { query: Query }) {
                 <th className={TH}>Location</th>
                 <th className={TH}>Submitted</th>
                 <th className={TH}>Review status</th>
+                <th className={TH}>Link listing</th>
               </tr>
             </thead>
             <tbody>
@@ -119,6 +124,13 @@ export async function ShopsView({ query }: { query: Query }) {
                   <td className={`${TD} ${MUTED}`}>{fmtTs(s.created_at)}</td>
                   <td className={TD}>
                     {s.review_status === "new" ? <Pill tone="warn">Waiting for review</Pill> : <Pill>Approved, listing not linked</Pill>}
+                  </td>
+                  <td className={TD}>
+                    {s.review_status === "approved" && !s.published_shop_id ? (
+                      <ShopPickForm action={linkSubmissionToShop} fields={{ id: s.id }} submitLabel="Link listing" disabledReason={off} />
+                    ) : (
+                      <span className={MUTED}>—</span>
+                    )}
                   </td>
                 </tr>
               ))}

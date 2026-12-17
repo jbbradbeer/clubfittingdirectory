@@ -207,3 +207,10 @@ export function filterShops(
 /** Pitched, and still neither claimed nor declined. */
 export const awaitingClaim = (r: Pick<CrmShopRow, "status" | "pitch">) =>
   r.status === "unclaimed" && r.pitch?.status === "pitched"
+
+/** The new shop's contact for cfd_leads.shop_contact after a reroute.
+    The stored values are free-text contact notes, so this is the shop's email:
+    owner email first, then the listing's contact email, otherwise null. */
+export function shopContactFor(shop: { owner_email?: string | null; contact_email?: string | null }): string | null {
+  return shop.owner_email?.trim() || shop.contact_email?.trim() || null
+}

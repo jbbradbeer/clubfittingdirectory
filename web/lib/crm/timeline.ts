@@ -53,7 +53,7 @@ const PLAIN_LABELS: Record<string, string> = {
   update_requested: "Listing update requested",
   update_done: "Listing update done",
   update_rejected: "Listing update rejected",
-  linked_to_listing: "Tracker row linked to this listing",
+  linked_to_listing: "Linked to this listing",
   change_not_saved: "The change above did not save",
 }
 
@@ -68,10 +68,15 @@ function eventLabel(e: EventRow, shopName: (id: string | null) => string): strin
     }
     case "lead_closed_reason_changed":
       return `Closed reason: ${labelOf(CLOSED_REASONS, to)}`
-    case "lead_rerouted":
-      return from
+    case "lead_rerouted": {
+      const label = from
         ? `Matched shop changed from ${shopName(from)} to ${shopName(e.to_value)}`
         : `Matched to ${shopName(e.to_value)}`
+      // The reroute action records the old shop contact in the summary.
+      return e.summary?.startsWith("Rerouted; previous shop contact: ")
+        ? `${label} (${e.summary.slice("Rerouted; ".length)})`
+        : label
+    }
     case "lead_form_status_changed":
       return `Form status: ${FORM_STATUS_LABELS[to] ?? to}`
     case "lead_form_outcome_changed":

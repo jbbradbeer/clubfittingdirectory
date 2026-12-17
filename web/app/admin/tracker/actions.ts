@@ -9,6 +9,7 @@ import { CRM_WRITES_OFF, crmWritesAllowed } from "@/lib/crm/guard"
 import { dayET } from "@/lib/crm/dates"
 import { looksLikeSameRequest, parseGolferKey, resolveStage } from "@/lib/crm/leads"
 import { CLOSED_REASONS, INQUIRY_STATUSES, PITCH_STATUSES, STAGES, isOneOf, labelOf } from "@/lib/crm/types"
+import { shopContactFor } from "@/lib/crm/shops"
 import { log } from "@/lib/logger"
 
 /**
@@ -47,7 +48,7 @@ async function crmWrite(name: string, step: (db: Db) => Promise<Result>): Promis
 }
 
 type NewEvent = {
-  entity_type: "lead" | "shop" | "inquiry" | "verification"
+  entity_type: "lead" | "shop" | "inquiry" | "verification" | "submission"
   entity_id: string
   event_type: string
   cfd_lead_id?: string | null
@@ -83,13 +84,13 @@ async function logThenWrite(
 /* ── Golfer requests ── */
 
 const LEAD_FIELDS =
-  "id, status, closed_reason, shop_id, shop_name, fitting_request_id, golfer_email, received_at, hidden_at"
+  "id, status, closed_reason, shop_id, shop_name, shop_contact, fitting_request_id, golfer_email, received_at, hidden_at"
 const REQUEST_FIELDS =
   "id, status, outcome, shop_id, shop_name, visitor_name, visitor_email, visitor_phone, created_at, crm_hidden_at"
 
 type Lead = {
   id: string; status: string; closed_reason: string | null
-  shop_id: string | null; shop_name: string | null
+  shop_id: string | null; shop_name: string | null; shop_contact: string | null
   fitting_request_id: string | null; golfer_email: string | null; received_at: string; hidden_at: string | null
 }
 type FormRequest = {
@@ -203,12 +204,12 @@ export async function setLeadStage(formData: FormData): Promise<Result | void> {
   })
 }
 
-type PickedShop = { id: string; name: string }
+type PickedShop = { id: string; name: string; owner_email: string | null; contact_email: string | null }
 
 async function activeShopBySlug(db: Db, slug: string): Promise<PickedShop | null> {
   if (!/^[a-z0-9-]+$/.test(slug)) return null
   const { data, error } = await db
-    .from("shops").select("id, name").eq("slug", slug).eq("status", "active").maybeSingle()
+    .from("shops").select("id, name, owner_email, contact_email").eq("slug", slug).eq("status", "active").maybeSingle()
   fail("read shop", error)
   return data as PickedShop | null
 }
@@ -222,15 +223,22 @@ export async function setLeadShop(formData: FormData): Promise<Result | void> {
     if (lead.shop_id === shop.id) return { error: "It's already matched to that shop." }
 
     const hadShop = Boolean(lead.shop_id || lead.shop_name)
+    // Keep the old shop contact in the log (the events table is admin-only), then
+    // point shop_contact at the new shop, or clear it if that shop has none.
+    const oldContact = lead.shop_contact?.trim()
     const { ok } = await logThenWrite(
       db,
-      { ...leadEvent(lead), shop_id: shop.id, event_type: "lead_rerouted", from_value: lead.shop_id, to_value: shop.id },
+      {
+        ...leadEvent(lead), shop_id: shop.id, event_type: "lead_rerouted", from_value: lead.shop_id, to_value: shop.id,
+        summary: `Rerouted; previous shop contact: ${oldContact || "none"}`.slice(0, 200),
+      },
       () =>
         db
           .from("cfd_leads")
           .update({
             shop_id: shop.id,
             shop_name: shop.name,
+            shop_contact: shopContactFor(shop),
             ...(hadShop && { rerouted_from_shop_id: lead.shop_id, rerouted_from_shop_name: lead.shop_name }),
           })
           .eq("id", lead.id)
@@ -451,6 +459,42 @@ export async function setInquiryStatus(formData: FormData): Promise<Result | voi
         event_type: "inquiry_status_changed", from_value: row.status, to_value: status,
       },
       () => db.from("cfd_shop_inquiries").update({ status }).eq("id", id).select("id"),
+    )
+    return ok ? {} : { error: NOT_SAVED }
+  })
+}
+
+/* Links an approved submission that never got its listing recorded (e.g. a
+   listing created by hand) to the listing. Only shop_submissions.published_shop_id
+   / published_at change; the listing itself is untouched and nothing is deleted. */
+export async function linkSubmissionToShop(formData: FormData): Promise<Result | void> {
+  return crmWrite("linkSubmissionToShop", async (db) => {
+    const id = field(formData, "id")
+    if (!UUID.test(id)) return { error: NOT_FOUND }
+    const shop = await activeShopBySlug(db, field(formData, "slug"))
+    if (!shop) return { error: "Pick an active listing from the search results." }
+
+    const { data: row, error } = await db
+      .from("shop_submissions").select("id, review_status, published_shop_id").eq("id", id).maybeSingle()
+    fail("read submission", error)
+    if (!row) return { error: NOT_FOUND }
+    if (row.review_status !== "approved") return { error: "Only approved submissions can be linked." }
+    if (row.published_shop_id) return { error: "This submission is already linked to a listing." }
+
+    const { ok } = await logThenWrite(
+      db,
+      {
+        entity_type: "submission", entity_id: id, shop_id: shop.id,
+        event_type: "linked_to_listing", to_value: shop.id, summary: `Submission linked to ${shop.name}`,
+      },
+      () =>
+        db
+          .from("shop_submissions")
+          .update({ published_shop_id: shop.id, published_at: new Date().toISOString() })
+          .eq("id", id)
+          .eq("review_status", "approved")
+          .is("published_shop_id", null)
+          .select("id"),
     )
     return ok ? {} : { error: NOT_SAVED }
   })

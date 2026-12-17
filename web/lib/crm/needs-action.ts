@@ -69,6 +69,8 @@ export function needsAction(data: CrmData, golfers: GolferRow[], now: Date): Act
   for (const r of unlinkedRows(data)) {
     // Open and waiting inquiries are already listed above.
     if (r.kind === "inquiry" && (r.status === "open" || r.status === "waiting")) continue
+    // A declined inquiry with no listing (e.g. Swingset) is finished: nothing left to do.
+    if (r.kind === "inquiry" && r.status === "declined") continue
     items.push({
       id: `unlinked:${r.kind}:${r.id}`, group: "Tracker gaps", label: r.shopName,
       reason: `${r.kind} row isn't linked to a listing`, href: unlinkedHref(r.kind, r.id),

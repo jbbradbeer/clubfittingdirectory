@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { combineGolfers } from "@/lib/crm/leads"
 import { needsAction } from "@/lib/crm/needs-action"
-import { buildShopRows, filterShops, notesForShop, unlinkedRows, unlistedSubmissions, verificationStatus } from "@/lib/crm/shops"
+import { buildShopRows, filterShops, notesForShop, unlinkedRows, unlistedSubmissions, verificationStatus, shopContactFor } from "@/lib/crm/shops"
 import { buildTimeline, recentActivity, shopTimeline } from "@/lib/crm/timeline"
 import {
   NOW, claim, crm, event, inquiry, lead, note, request, shop, submission, uid, update, verification,
@@ -190,6 +190,12 @@ describe("needs action", () => {
       "listing update requested", "listing inquiry is waiting",
     ])
   })
+  it("drops a declined inquiry with no listing from needs action", () => {
+    expect(reasons({ inquiries: [inquiry({ shop_id: null, status: "declined" })] })).toEqual([])
+    expect(reasons({ inquiries: [inquiry({ shop_id: null, status: "resolved" })] })).toEqual([
+      "inquiry row isn't linked to a listing",
+    ])
+  })
   it("flags unlinked rows once, and claimed shops the tracker is missing", () => {
     expect(reasons({
       shops: [shop({ claimed_at: "2026-06-01T00:00:00Z" })],
@@ -199,5 +205,13 @@ describe("needs action", () => {
       "claimed, but has no verification row in the tracker",
     ])
     expect(reasons({ shops: [shop({ claimed_at: "2026-06-01T00:00:00Z" })], verifications: [verification()] })).toEqual([])
+  })
+})
+
+describe("shopContactFor", () => {
+  it("uses the owner email, then the contact email, else null", () => {
+    expect(shopContactFor({ owner_email: "owner@example.test", contact_email: "listing@example.test" })).toBe("owner@example.test")
+    expect(shopContactFor({ owner_email: null, contact_email: "listing@example.test" })).toBe("listing@example.test")
+    expect(shopContactFor({ owner_email: "  ", contact_email: null })).toBeNull()
   })
 })
