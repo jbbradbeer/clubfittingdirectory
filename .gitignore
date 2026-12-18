@@ -81,6 +81,7 @@ venv/
 # Installed third-party Claude skills — only the project's own skill is tracked
 .claude/skills/*
 !.claude/skills/fitter-outreach/
+!.claude/skills/frontend-design/
 
 # Discovery pipeline — secrets and raw scrape output (review/ IS committed)
 discovery/.env

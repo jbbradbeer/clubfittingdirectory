@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env*)",
+      "Read(**/.env*)",
+      "Read(web/.env*)",
+      "Read(gsc-service-account.json)",
+      "Read(outreach/.gmail_token.json)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop *)",
+      "Bash(git clean *)",
+      "Bash(git restore *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(vercel * --prod*)",
+      "Bash(vercel deploy --prod*)",
+      "Bash(*send_batch.py --commit*)"
+    ]
+  }
+}
